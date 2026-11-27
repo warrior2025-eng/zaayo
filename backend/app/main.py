@@ -179,7 +179,8 @@ def current_shop(authorization: str = Header(default=""), session: Session = Dep
 # ---------------- Basic ----------------
 @app.get("/health")
 def health():
-    return {"ok": True, "db": "sqlite" if IS_SQLITE else "postgres", "gemini": gemini_enabled(), "time": iso(utcnow())}
+    return {"ok": True, "db": "sqlite" if IS_SQLITE else "postgres", "gemini": gemini_enabled(), "time": iso(utcnow()),
+            "cors_origins": origins or ["http://localhost:3000"]}  # public URLs hi hain, secret nahi
 
 
 @app.get("/")
