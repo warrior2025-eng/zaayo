@@ -10,9 +10,9 @@ Team **StackVolt**.
 
 | | URL |
 |---|---|
-| 🌐 Web app (Vercel) | _deploy ke baad yahan_ |
-| ⚙️ API (Vercel serverless) | _deploy ke baad yahan_ (`/health`, `/docs`) |
-| 💻 GitHub | _repo banne ke baad yahan_ |
+| 🌐 Web app (Vercel) | https://zaayo-web.vercel.app |
+| ⚙️ API (Vercel serverless) | https://zaayo-api.vercel.app (`/health`, `/docs`) |
+| 💻 GitHub | https://github.com/warrior2025-eng/zaayo |
 
 ## Zaayo kya karta hai?
 
