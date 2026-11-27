@@ -1,0 +1,571 @@
+"""Zaayo backend — FastAPI. "Kuch bhi zaaya nahi."
+
+DEMO app: login = demo phone + OTP 1234, payment = mock UPI. Koi asli paisa nahi.
+Run:  uvicorn app.main:app --reload --port 8000
+"""
+import asyncio
+import io
+import os
+import threading
+import time
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta
+
+import pandas as pd
+import qrcode
+import qrcode.image.svg
+from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import PlainTextResponse, Response
+from pydantic import BaseModel, Field
+from sqlmodel import Session, select
+
+from . import zaayo_sense
+from .db import IS_SQLITE, ON_VERCEL, create_db, engine, get_session
+from .donate import haversine_km, run_auto_donate
+from .gemini import gemini_enabled
+from .models import Bag, Donation, Order, SalesHistory, Shop
+from .pricing import price_info
+from .seed import SAMPLE_CSV, new_token, reset_demo, seed_if_empty
+from .timeutil import ist_today, iso, parse_client_time, to_ist, utcnow
+from .trust import refresh_trust, trust_map
+from .voice import parse_voice
+
+DEMO_OTP = "1234"
+MEERUT = (28.9845, 77.7064)
+
+
+# ---------------- Background auto-donate loop ----------------
+def _auto_donate_job() -> int:
+    with Session(engine) as s:
+        return len(run_auto_donate(s, utcnow()))
+
+
+async def donate_loop():
+    """Har 60 second: jin bags ka pickup khatam ho gaya, unhe donate karo."""
+    while True:
+        try:
+            n = await asyncio.to_thread(_auto_donate_job)
+            if n:
+                print(f"[auto-donate] {n} bag(s) donate hue")
+        except Exception as e:  # loop kabhi band na ho
+            print(f"[auto-donate] error: {e}")
+        await asyncio.sleep(60)
+
+
+# ---------------- Startup: tables + demo seed ----------------
+# Vercel serverless pe startup event bharose ka nahi hai, isliye pehli request pe bhi ye chalta hai.
+_ready = False
+_ready_lock = threading.Lock()
+_last_donate = 0.0
+
+
+def ensure_ready() -> None:
+    global _ready
+    if _ready:
+        return
+    with _ready_lock:
+        if not _ready:
+            create_db()
+            seed_if_empty()
+            _ready = True
+
+
+def maybe_auto_donate() -> None:
+    """Serverless pe background loop nahi chalta: request aane pe max 60 sec me ek baar check."""
+    global _last_donate
+    if time.time() - _last_donate < 60:
+        return
+    _last_donate = time.time()
+    try:
+        _auto_donate_job()
+    except Exception as e:
+        print(f"[auto-donate] error: {e}")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    task = None
+    if not ON_VERCEL:  # local / normal server: startup pe seed + 60 sec loop
+        await asyncio.to_thread(ensure_ready)
+        task = asyncio.create_task(donate_loop())
+    yield
+    if task:
+        task.cancel()
+
+
+app = FastAPI(title="Zaayo API (Demo)", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def ready_middleware(request, call_next):
+    if not _ready:
+        await asyncio.to_thread(ensure_ready)
+    if ON_VERCEL and request.method != "OPTIONS":
+        await asyncio.to_thread(maybe_auto_donate)
+    return await call_next(request)
+
+
+# CORS sabse bahar wala middleware hai (baad me add hua), taaki error responses pe bhi headers lagein
+origins = [o.strip().rstrip("/") for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip()]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins or ["http://localhost:3000"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+# ---------------- Helpers ----------------
+def shop_dict(shop: Shop, trust: dict | None = None) -> dict:
+    t = trust or {"score": shop.trust_score, "is_new": False, "ratings": 0}
+    return {"id": shop.id, "name": shop.name, "type": shop.type, "address": shop.address, "lat": shop.lat,
+            "lng": shop.lng, "fssai_no": shop.fssai_no, "food_type": shop.food_type,
+            "donate_route": shop.donate_route, "trust_score": t["score"], "trust_new": t["is_new"],
+            "ratings_count": t["ratings"]}
+
+
+def bag_dict(bag: Bag, shop: Shop, now: datetime, trust: dict | None = None, origin=None) -> dict:
+    p = price_info(bag.original_value, bag.min_price, bag.pickup_start, bag.pickup_end, now)
+    d = {
+        "id": bag.id, "title": bag.title, "food_type": bag.food_type, "original_value": bag.original_value,
+        "min_price": bag.min_price, "qty_total": bag.qty_total, "qty_left": bag.qty_left, "status": bag.status,
+        "pickup_start": iso(bag.pickup_start), "pickup_end": iso(bag.pickup_end), "packed_at": iso(bag.packed_at),
+        "current_price": p["current_price"], "discount_pct": p["discount_pct"], "effective_off": p["effective_off"],
+        "window": p["window"], "at_min_price": p["at_min_price"], "next_drop_at": iso(p["next_drop_at"]),
+        "next_price": p["next_price"], "started": now >= bag.pickup_start, "shop": shop_dict(shop, trust),
+    }
+    if origin:
+        d["distance_km"] = round(haversine_km(origin[0], origin[1], shop.lat, shop.lng), 2)
+    return d
+
+
+STATUS_LABELS = {"paid": "Paid (demo)", "picked": "Pick ho gaya", "refunded": "Refund initiated (demo)"}
+
+
+def order_dict(o: Order, bag: Bag | None = None, shop: Shop | None = None) -> dict:
+    d = {"id": o.id, "bag_id": o.bag_id, "customer_phone": o.customer_phone, "qty": o.qty, "amount": o.amount,
+         "status": o.status, "status_label": STATUS_LABELS.get(o.status, o.status),
+         "qr_token": o.qr_token, "rating": o.rating, "on_time": o.on_time,
+         "created_at": iso(o.created_at), "picked_at": iso(o.picked_at)}
+    if bag:
+        d["bag"] = {"id": bag.id, "title": bag.title, "food_type": bag.food_type,
+                    "pickup_start": iso(bag.pickup_start), "pickup_end": iso(bag.pickup_end),
+                    "packed_at": iso(bag.packed_at), "status": bag.status}
+    if shop:
+        d["shop"] = {"id": shop.id, "name": shop.name, "address": shop.address, "fssai_no": shop.fssai_no}
+    return d
+
+
+def _shop_from_token(authorization: str, session: Session) -> Shop:
+    token = authorization.replace("Bearer", "").strip()
+    if not token.startswith("demo-shop-"):
+        raise HTTPException(401, "Shop login chahiye (demo: 9000000001 / OTP 1234)")
+    try:
+        shop = session.get(Shop, int(token.removeprefix("demo-shop-")))
+    except ValueError:
+        shop = None
+    if not shop:
+        raise HTTPException(401, "Shop nahi mili, dobara login karo")
+    return shop
+
+
+def current_shop(authorization: str = Header(default=""), session: Session = Depends(get_session)) -> Shop:
+    """DEMO auth: token = 'demo-shop-<id>'. Asli app me JWT + SMS OTP hoga."""
+    return _shop_from_token(authorization, session)
+
+
+# ---------------- Basic ----------------
+@app.get("/health")
+def health():
+    return {"ok": True, "db": "sqlite" if IS_SQLITE else "postgres", "gemini": gemini_enabled(), "time": iso(utcnow())}
+
+
+@app.get("/")
+def root():
+    return {"app": "Zaayo API (Demo)", "tagline": "Kuch bhi zaaya nahi.", "docs": "/docs"}
+
+
+def _live_rows(session: Session, now: datetime):
+    return session.exec(select(Bag, Shop).where(Bag.shop_id == Shop.id).where(Bag.status == "live")
+                        .where(Bag.qty_left > 0).where(Bag.pickup_end > now)).all()
+
+
+# ---------------- Customer: bags ----------------
+@app.get("/bags/nearby")
+def bags_nearby(lat: float = MEERUT[0], lng: float = MEERUT[1], food_type: str = "all",
+                radius_km: float = 25, session: Session = Depends(get_session)):
+    now = utcnow()
+    trust = trust_map(session)
+    ft = food_type.lower()
+    out = []
+    for bag, shop in _live_rows(session, now):
+        # "Veg" filter me Jain bhi aata hai (Jain khana bhi shakahari hai)
+        if ft == "veg" and bag.food_type not in ("veg", "jain"):
+            continue
+        if ft in ("jain", "egg", "nonveg") and bag.food_type != ft:
+            continue
+        d = bag_dict(bag, shop, now, trust.get(shop.id), origin=(lat, lng))
+        if d["distance_km"] <= radius_km:
+            out.append(d)
+    out.sort(key=lambda d: d["distance_km"])
+    return {"center": {"lat": lat, "lng": lng}, "count": len(out), "bags": out, "server_time": iso(now)}
+
+
+@app.get("/ticker")
+def ticker(session: Session = Depends(get_session)):
+    """Samosa Sensex: har live bag ka current % off aur trend."""
+    now = utcnow()
+    items = []
+    for bag, shop in _live_rows(session, now):
+        p = price_info(bag.original_value, bag.min_price, bag.pickup_start, bag.pickup_end, now)
+        items.append({"bag_id": bag.id, "item": bag.title.replace("Demo ", ""), "shop": shop.name.replace("Demo ", ""),
+                      "off": p["effective_off"], "price": p["current_price"], "original": bag.original_value,
+                      # up = pichhli window se discount badha (price gira)
+                      "trend": "up" if p["window"] > 0 and now >= bag.pickup_start else "flat",
+                      "next_drop_at": iso(p["next_drop_at"])})
+    items.sort(key=lambda x: -x["off"])
+    return {"items": items, "server_time": iso(now)}
+
+
+@app.get("/bags/{bag_id}")
+def get_bag(bag_id: int, session: Session = Depends(get_session)):
+    bag = session.get(Bag, bag_id)
+    if not bag:
+        raise HTTPException(404, "Bag nahi mila")
+    shop = session.get(Shop, bag.shop_id)
+    return bag_dict(bag, shop, utcnow(), trust_map(session).get(shop.id))
+
+
+# ---------------- Login (DEMO) ----------------
+class LoginIn(BaseModel):
+    phone: str
+    otp: str
+    role: str = "customer"  # customer | shop
+
+
+@app.post("/auth/login")
+def login(body: LoginIn, session: Session = Depends(get_session)):
+    phone = "".join(ch for ch in body.phone if ch.isdigit())[-10:]
+    if len(phone) != 10:
+        raise HTTPException(400, "10 digit ka phone number daalo")
+    if body.otp.strip() != DEMO_OTP:
+        raise HTTPException(400, "Galat OTP (demo OTP: 1234)")
+    if body.role == "shop":
+        shop = session.exec(select(Shop).where(Shop.phone == phone)).first()
+        if not shop:
+            raise HTTPException(404, "Ye number kisi demo shop ka nahi hai (try 9000000001)")
+        return {"role": "shop", "phone": phone, "token": f"demo-shop-{shop.id}", "shop_id": shop.id, "name": shop.name}
+    return {"role": "customer", "phone": phone, "token": f"demo-customer-{phone}", "name": "Demo Customer"}
+
+
+# ---------------- Booking + mock UPI ----------------
+class OrderIn(BaseModel):
+    bag_id: int
+    qty: int = Field(ge=1, le=10)
+    customer_phone: str
+
+
+@app.post("/orders")
+def create_order(body: OrderIn, session: Session = Depends(get_session)):
+    """Mock UPI 'success' ke baad frontend isko call karta hai. Koi asli payment nahi."""
+    now = utcnow()
+    bag = session.get(Bag, body.bag_id)
+    if not bag or bag.status != "live" or bag.pickup_end <= now:
+        raise HTTPException(400, "Ye bag ab available nahi hai")
+    if body.qty > bag.qty_left:
+        raise HTTPException(400, f"Sirf {bag.qty_left} bag bache hain")
+    price = price_info(bag.original_value, bag.min_price, bag.pickup_start, bag.pickup_end, now)["current_price"]
+    order = Order(bag_id=bag.id, customer_phone=body.customer_phone, qty=body.qty, amount=price * body.qty,
+                  status="paid", qr_token=new_token(), created_at=now)
+    bag.qty_left -= body.qty
+    if bag.qty_left == 0:
+        bag.status = "sold_out"
+    session.add(order)
+    session.add(bag)
+    session.commit()
+    session.refresh(order)
+    session.refresh(bag)
+    return order_dict(order, bag, session.get(Shop, bag.shop_id))
+
+
+@app.get("/orders")
+def list_orders(phone: str, session: Session = Depends(get_session)):
+    rows = session.exec(select(Order, Bag, Shop).where(Order.bag_id == Bag.id).where(Bag.shop_id == Shop.id)
+                        .where(Order.customer_phone == phone).order_by(Order.created_at.desc())).all()
+    return {"orders": [order_dict(o, b, s) for o, b, s in rows]}
+
+
+@app.get("/orders/{order_id}")
+def get_order(order_id: int, session: Session = Depends(get_session)):
+    o = session.get(Order, order_id)
+    if not o:
+        raise HTTPException(404, "Order nahi mila")
+    bag = session.get(Bag, o.bag_id)
+    return order_dict(o, bag, session.get(Shop, bag.shop_id))
+
+
+@app.get("/orders/{order_id}/qr.svg")
+def order_qr(order_id: int, session: Session = Depends(get_session)):
+    """Python 'qrcode' library se QR (SVG, isliye Pillow ki zaroorat nahi)."""
+    o = session.get(Order, order_id)
+    if not o:
+        raise HTTPException(404, "Order nahi mila")
+    img = qrcode.make(o.qr_token, image_factory=qrcode.image.svg.SvgPathImage, box_size=12)
+    buf = io.BytesIO()
+    img.save(buf)
+    return Response(buf.getvalue(), media_type="image/svg+xml")
+
+
+class RateIn(BaseModel):
+    rating: int = Field(ge=1, le=5)
+    on_time: bool = True
+    customer_phone: str
+
+
+@app.post("/orders/{order_id}/rate")
+def rate_order(order_id: int, body: RateIn, session: Session = Depends(get_session)):
+    o = session.get(Order, order_id)
+    if not o or o.customer_phone != body.customer_phone:
+        raise HTTPException(404, "Order nahi mila")
+    if o.status != "picked":
+        raise HTTPException(400, "Pickup ke baad hi rating de sakte ho")
+    o.rating, o.on_time = body.rating, body.on_time
+    session.add(o)
+    session.commit()
+    refresh_trust(session)  # Trust Score turant update
+    bag = session.get(Bag, o.bag_id)
+    return {"ok": True, "trust": trust_map(session).get(bag.shop_id)}
+
+
+# ---------------- Shop ----------------
+@app.get("/shop/me")
+def shop_me(shop: Shop = Depends(current_shop), session: Session = Depends(get_session)):
+    return shop_dict(shop, trust_map(session).get(shop.id))
+
+
+@app.get("/shop/dashboard")
+def shop_dashboard(shop: Shop = Depends(current_shop), session: Session = Depends(get_session)):
+    """Barbadi ka Hisaab (pichhle 30 din)."""
+    now = utcnow()
+    since = now - timedelta(days=30)
+
+    hist = session.exec(select(SalesHistory).where(SalesHistory.shop_id == shop.id)
+                        .where(SalesHistory.date >= since.date())).all()
+    wasted_before = sum(max(h.made_qty - h.sold_qty, 0) * h.unit_price for h in hist)
+
+    order_rows = session.exec(select(Order, Bag).where(Order.bag_id == Bag.id).where(Bag.shop_id == shop.id)
+                              .order_by(Order.created_at.desc())).all()
+    good = [(o, b) for o, b in order_rows if o.created_at >= since and o.status in ("paid", "picked")]
+    recovered = sum(o.amount for o, _ in good)
+    bags_sold = sum(o.qty for o, _ in good)
+
+    dons = session.exec(select(Donation).where(Donation.shop_id == shop.id).where(Donation.created_at >= since)).all()
+    donated_value = sum(d.value for d in dons)
+    donated_qty = sum(d.qty for d in dons)
+
+    bags_saved = bags_sold + donated_qty  # 1 bag ≈ 1 meal (estimate)
+    food_kg = bags_saved * 0.4  # 0.4 kg per bag (estimate)
+    co2 = round(food_kg * 2.5, 1)  # 2.5 kg CO2e per kg food (estimate)
+
+    today = ist_today(now)
+    bags = session.exec(select(Bag).where(Bag.shop_id == shop.id).order_by(Bag.pickup_start.desc())).all()
+    today_bags = [bag_dict(b, shop, now) for b in bags
+                  if b.status == "live" or to_ist(b.pickup_start).date() == today]
+    today_orders = [order_dict(o, b) for o, b in order_rows if to_ist(o.created_at).date() == today]
+
+    return {
+        "shop": shop_dict(shop, trust_map(session).get(shop.id)),
+        "period": "Pichhle 30 din",
+        "hisaab": {
+            "wasted_before": wasted_before,
+            "recovered": recovered,
+            "donated_value": donated_value,
+            "meals_saved": bags_saved,
+            "food_kg": round(food_kg, 1),
+            "co2_kg": co2,
+            "bags_sold": bags_sold,
+            "bags_donated": donated_qty,
+        },
+        "today_bags": today_bags,
+        "today_orders": today_orders,
+    }
+
+
+class BagIn(BaseModel):
+    title: str
+    food_type: str = "veg"
+    original_value: int = Field(ge=1)
+    min_price: int = Field(ge=1)
+    qty_total: int = Field(ge=1, le=100)
+    pickup_start: str
+    pickup_end: str
+    packed_at: str  # food safety: zaroori
+
+
+@app.post("/shop/bags")
+def create_bag(body: BagIn, shop: Shop = Depends(current_shop), session: Session = Depends(get_session)):
+    now = utcnow()
+    try:
+        start, end, packed = (parse_client_time(body.pickup_start), parse_client_time(body.pickup_end),
+                              parse_client_time(body.packed_at))
+    except ValueError:
+        raise HTTPException(400, "Time format galat hai")
+    if body.food_type not in ("veg", "jain", "egg", "nonveg"):
+        raise HTTPException(400, "food_type galat hai")
+    if end <= start or end <= now:
+        raise HTTPException(400, "Pickup end time, start ke baad aur future me hona chahiye")
+    if body.min_price > body.original_value:
+        raise HTTPException(400, "Min price, original value se zyada nahi ho sakta")
+    if packed > now + timedelta(minutes=5):
+        raise HTTPException(400, "Packed time future me nahi ho sakta")
+    if now - packed > timedelta(hours=12):
+        raise HTTPException(400, "12 ghante se purana khana list nahi hoga, wo sirf animal feed me jaayega")
+    bag = Bag(shop_id=shop.id, title=body.title.strip()[:80] or "Surprise Zaayo Bag", food_type=body.food_type,
+              original_value=body.original_value, min_price=body.min_price, qty_total=body.qty_total,
+              qty_left=body.qty_total, pickup_start=start, pickup_end=end, packed_at=packed, created_at=now)
+    session.add(bag)
+    session.commit()
+    session.refresh(bag)
+    return bag_dict(bag, shop, now)
+
+
+@app.post("/shop/bags/{bag_id}/cancel")
+def cancel_bag(bag_id: int, shop: Shop = Depends(current_shop), session: Session = Depends(get_session)):
+    bag = session.get(Bag, bag_id)
+    if not bag or bag.shop_id != shop.id:
+        raise HTTPException(404, "Bag nahi mila")
+    if bag.status in ("donated", "cancelled"):
+        raise HTTPException(400, "Ye bag pehle hi band hai")
+    bag.status, bag.qty_left = "cancelled", 0
+    refunded = 0
+    for o in session.exec(select(Order).where(Order.bag_id == bag.id).where(Order.status == "paid")).all():
+        o.status = "refunded"  # demo: asli refund nahi, sirf status
+        session.add(o)
+        refunded += 1
+    session.add(bag)
+    session.commit()
+    return {"ok": True, "refunded_orders": refunded,
+            "message": f"Bag cancel ho gaya. {refunded} order(s): Refund initiated (demo)"}
+
+
+class VerifyIn(BaseModel):
+    token: str
+
+
+@app.post("/shop/verify")
+def verify_qr(body: VerifyIn, shop: Shop = Depends(current_shop), session: Session = Depends(get_session)):
+    token = body.token.strip().upper().replace(" ", "")
+    if token and not token.startswith("ZY-"):
+        token = "ZY-" + token
+    o = session.exec(select(Order).where(Order.qr_token == token)).first()
+    if not o:
+        raise HTTPException(404, "QR token nahi mila")
+    bag = session.get(Bag, o.bag_id)
+    if bag.shop_id != shop.id:
+        raise HTTPException(403, "Ye order aapki shop ka nahi hai")
+    if o.status == "picked":
+        raise HTTPException(400, "Ye order pehle hi pick ho chuka hai")
+    if o.status == "refunded":
+        raise HTTPException(400, "Ye order refund ho chuka hai")
+    o.status, o.picked_at = "picked", utcnow()
+    session.add(o)
+    session.commit()
+    session.refresh(o)
+    return {"ok": True, "message": f"Order #{o.id} pick ho gaya", "order": order_dict(o, bag)}
+
+
+# ---------------- Voice listing ----------------
+class VoiceIn(BaseModel):
+    text: str
+
+
+@app.post("/voice/parse")
+def voice_parse(body: VoiceIn):
+    if not body.text.strip():
+        raise HTTPException(400, "Kuch bolo ya likho")
+    return parse_voice(body.text, utcnow())
+
+
+# ---------------- ZaayoSense ----------------
+class ZaayoSenseIn(BaseModel):
+    use_sample: bool = True
+    csv_text: str | None = None
+    festival: bool = False
+
+
+def _shop_history_df(session: Session, shop_id: int) -> pd.DataFrame:
+    rows = session.exec(select(SalesHistory).where(SalesHistory.shop_id == shop_id)).all()
+    if not rows:  # is shop ka data nahi -> Demo Sharma Bakery ka sample
+        rows = session.exec(select(SalesHistory).where(SalesHistory.shop_id == 1)).all()
+    return pd.DataFrame([{"date": r.date, "item": r.item, "made_qty": r.made_qty, "sold_qty": r.sold_qty,
+                          "unit_price": r.unit_price, "is_festival": r.is_festival} for r in rows])
+
+
+@app.post("/zaayo-sense/predict")
+def zaayo_sense_predict(body: ZaayoSenseIn, authorization: str = Header(default=""), session: Session = Depends(get_session)):
+    try:
+        if body.use_sample or not body.csv_text:
+            shop_id = 1
+            if authorization.replace("Bearer", "").strip().startswith("demo-shop-"):
+                shop_id = _shop_from_token(authorization, session).id
+            df = _shop_history_df(session, shop_id)
+            # DB sample: asli "kal" (IST) ke liye predict karo
+            result = zaayo_sense.recommend(df, body.festival, target_date=ist_today() + timedelta(days=1))
+            result["source"] = "sample"
+        else:
+            df = zaayo_sense.load_csv(body.csv_text)
+            result = zaayo_sense.recommend(df, body.festival)
+            result["source"] = "csv"
+    except HTTPException:
+        raise
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except Exception:
+        raise HTTPException(400, "CSV padh nahi paaye. Columns: date,item,made_qty,sold_qty,unit_price,is_festival")
+    return result
+
+
+@app.get("/zaayo-sense/sample.csv")
+def zaayo_sense_sample_csv():
+    if SAMPLE_CSV.exists():
+        return PlainTextResponse(SAMPLE_CSV.read_text(encoding="utf-8"), media_type="text/csv")
+    raise HTTPException(404, "Sample CSV nahi mili")
+
+
+# ---------------- Donations ----------------
+def _don_dict(d: Donation) -> dict:
+    return {"id": d.id, "bag_id": d.bag_id, "shop_id": d.shop_id, "route": d.route,
+            "route_label": "NGO (insaan)" if d.route == "ngo" else "Animal feed (gaushala)",
+            "ngo_name": d.ngo_name, "qty": d.qty, "value": d.value, "created_at": iso(d.created_at)}
+
+
+@app.post("/donations/run-closing")
+def run_closing(shop: Shop = Depends(current_shop), session: Session = Depends(get_session)):
+    """DEMO button: 'Closing abhi chalao' -> is shop ke saare unsold live bags abhi donate."""
+    now = utcnow()
+    created = run_auto_donate(session, now, shop_id=shop.id, force=True)
+    created += run_auto_donate(session, now)  # baaki shops ke expired bags bhi
+    mine = [d for d in created if d.shop_id == shop.id]
+    return {"donated": len(mine), "donations": [_don_dict(d) for d in mine],
+            "message": f"{len(mine)} bag(s) donate ho gaye" if mine else "Koi unsold live bag nahi bacha"}
+
+
+@app.get("/shop/donations")
+def shop_donations(shop: Shop = Depends(current_shop), session: Session = Depends(get_session)):
+    dons = session.exec(select(Donation).where(Donation.shop_id == shop.id).order_by(Donation.created_at.desc())).all()
+    bag_titles = {b.id: b.title for b in session.exec(select(Bag).where(Bag.shop_id == shop.id)).all()}
+    out = []
+    for d in dons:
+        x = _don_dict(d)
+        x["bag_title"] = bag_titles.get(d.bag_id, "")
+        out.append(x)
+    return {"donations": out, "total_value": sum(d.value for d in dons), "total_qty": sum(d.qty for d in dons)}
+
+
+# ---------------- Demo reset ----------------
+@app.post("/demo/reset")
+def demo_reset():
+    reset_demo()
+    return {"ok": True, "message": "Demo data fresh ho gaya (bags abhi ke time ke hisaab se)"}

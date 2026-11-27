@@ -1,0 +1,226 @@
+date,item,made_qty,sold_qty,unit_price,is_festival
+2026-10-14,samosa,61,35,15,False
+2026-10-14,paneer patty,39,20,30,False
+2026-10-14,rasgulla,49,27,20,False
+2026-10-14,bread loaf,28,17,40,False
+2026-10-14,pastry,23,13,50,False
+2026-10-15,samosa,65,38,15,False
+2026-10-15,paneer patty,39,22,30,False
+2026-10-15,rasgulla,47,29,20,False
+2026-10-15,bread loaf,28,15,40,False
+2026-10-15,pastry,24,14,50,False
+2026-10-16,samosa,61,44,15,False
+2026-10-16,paneer patty,39,25,30,False
+2026-10-16,rasgulla,47,29,20,False
+2026-10-16,bread loaf,28,17,40,False
+2026-10-16,pastry,24,16,50,False
+2026-10-17,samosa,65,53,15,False
+2026-10-17,paneer patty,41,30,30,False
+2026-10-17,rasgulla,49,38,20,False
+2026-10-17,bread loaf,27,20,40,False
+2026-10-17,pastry,23,17,50,False
+2026-10-18,samosa,62,51,15,False
+2026-10-18,paneer patty,42,32,30,False
+2026-10-18,rasgulla,47,37,20,False
+2026-10-18,bread loaf,29,25,40,False
+2026-10-18,pastry,23,17,50,False
+2026-10-19,samosa,65,29,15,False
+2026-10-19,paneer patty,40,21,30,False
+2026-10-19,rasgulla,49,23,20,False
+2026-10-19,bread loaf,29,13,40,False
+2026-10-19,pastry,25,12,50,False
+2026-10-20,samosa,64,32,15,False
+2026-10-20,paneer patty,40,20,30,False
+2026-10-20,rasgulla,47,20,20,False
+2026-10-20,bread loaf,30,12,40,False
+2026-10-20,pastry,25,12,50,False
+2026-10-21,samosa,64,34,15,False
+2026-10-21,paneer patty,41,20,30,False
+2026-10-21,rasgulla,47,25,20,False
+2026-10-21,bread loaf,29,15,40,False
+2026-10-21,pastry,24,12,50,False
+2026-10-22,samosa,65,33,15,False
+2026-10-22,paneer patty,42,21,30,False
+2026-10-22,rasgulla,46,29,20,False
+2026-10-22,bread loaf,29,15,40,False
+2026-10-22,pastry,23,13,50,False
+2026-10-23,samosa,65,44,15,False
+2026-10-23,paneer patty,38,29,30,False
+2026-10-23,rasgulla,47,31,20,False
+2026-10-23,bread loaf,28,20,40,False
+2026-10-23,pastry,24,15,50,False
+2026-10-24,samosa,67,53,15,False
+2026-10-24,paneer patty,39,32,30,False
+2026-10-24,rasgulla,47,36,20,False
+2026-10-24,bread loaf,28,21,40,False
+2026-10-24,pastry,25,18,50,False
+2026-10-25,samosa,65,55,15,False
+2026-10-25,paneer patty,41,32,30,False
+2026-10-25,rasgulla,48,34,20,False
+2026-10-25,bread loaf,30,23,40,False
+2026-10-25,pastry,25,17,50,False
+2026-10-26,samosa,65,31,15,False
+2026-10-26,paneer patty,42,20,30,False
+2026-10-26,rasgulla,49,23,20,False
+2026-10-26,bread loaf,28,14,40,False
+2026-10-26,pastry,24,12,50,False
+2026-10-27,samosa,66,32,15,False
+2026-10-27,paneer patty,39,18,30,False
+2026-10-27,rasgulla,49,24,20,False
+2026-10-27,bread loaf,30,14,40,False
+2026-10-27,pastry,23,12,50,False
+2026-10-28,samosa,82,64,15,True
+2026-10-28,paneer patty,51,39,30,True
+2026-10-28,rasgulla,66,46,20,True
+2026-10-28,bread loaf,36,29,40,True
+2026-10-28,pastry,31,23,50,True
+2026-10-29,samosa,64,39,15,False
+2026-10-29,paneer patty,40,24,30,False
+2026-10-29,rasgulla,46,25,20,False
+2026-10-29,bread loaf,30,16,40,False
+2026-10-29,pastry,25,14,50,False
+2026-10-30,samosa,67,45,15,False
+2026-10-30,paneer patty,42,28,30,False
+2026-10-30,rasgulla,49,29,20,False
+2026-10-30,bread loaf,30,18,40,False
+2026-10-30,pastry,25,17,50,False
+2026-10-31,samosa,62,51,15,False
+2026-10-31,paneer patty,39,27,30,False
+2026-10-31,rasgulla,50,35,20,False
+2026-10-31,bread loaf,28,24,40,False
+2026-10-31,pastry,24,19,50,False
+2026-11-01,samosa,63,52,15,False
+2026-11-01,paneer patty,40,32,30,False
+2026-11-01,rasgulla,48,37,20,False
+2026-11-01,bread loaf,29,21,40,False
+2026-11-01,pastry,25,17,50,False
+2026-11-02,samosa,63,33,15,False
+2026-11-02,paneer patty,40,19,30,False
+2026-11-02,rasgulla,47,24,20,False
+2026-11-02,bread loaf,29,13,40,False
+2026-11-02,pastry,24,13,50,False
+2026-11-03,samosa,62,30,15,False
+2026-11-03,paneer patty,42,19,30,False
+2026-11-03,rasgulla,46,24,20,False
+2026-11-03,bread loaf,29,12,40,False
+2026-11-03,pastry,24,12,50,False
+2026-11-04,samosa,65,33,15,False
+2026-11-04,paneer patty,41,20,30,False
+2026-11-04,rasgulla,47,25,20,False
+2026-11-04,bread loaf,27,16,40,False
+2026-11-04,pastry,25,13,50,False
+2026-11-05,samosa,67,37,15,False
+2026-11-05,paneer patty,42,23,30,False
+2026-11-05,rasgulla,49,29,20,False
+2026-11-05,bread loaf,29,17,40,False
+2026-11-05,pastry,24,14,50,False
+2026-11-06,samosa,63,38,15,False
+2026-11-06,paneer patty,39,25,30,False
+2026-11-06,rasgulla,46,32,20,False
+2026-11-06,bread loaf,29,18,40,False
+2026-11-06,pastry,23,16,50,False
+2026-11-07,samosa,61,47,15,False
+2026-11-07,paneer patty,41,29,30,False
+2026-11-07,rasgulla,50,39,20,False
+2026-11-07,bread loaf,30,21,40,False
+2026-11-07,pastry,24,18,50,False
+2026-11-08,samosa,61,51,15,False
+2026-11-08,paneer patty,40,31,30,False
+2026-11-08,rasgulla,49,34,20,False
+2026-11-08,bread loaf,29,21,40,False
+2026-11-08,pastry,24,17,50,False
+2026-11-09,samosa,63,35,15,False
+2026-11-09,paneer patty,41,21,30,False
+2026-11-09,rasgulla,49,25,20,False
+2026-11-09,bread loaf,28,16,40,False
+2026-11-09,pastry,23,11,50,False
+2026-11-10,samosa,67,32,15,False
+2026-11-10,paneer patty,38,17,30,False
+2026-11-10,rasgulla,49,22,20,False
+2026-11-10,bread loaf,29,15,40,False
+2026-11-10,pastry,23,12,50,False
+2026-11-11,samosa,63,34,15,False
+2026-11-11,paneer patty,39,21,30,False
+2026-11-11,rasgulla,50,27,20,False
+2026-11-11,bread loaf,30,14,40,False
+2026-11-11,pastry,25,13,50,False
+2026-11-12,samosa,66,34,15,False
+2026-11-12,paneer patty,38,24,30,False
+2026-11-12,rasgulla,47,29,20,False
+2026-11-12,bread loaf,29,16,40,False
+2026-11-12,pastry,23,13,50,False
+2026-11-13,samosa,65,39,15,False
+2026-11-13,paneer patty,41,26,30,False
+2026-11-13,rasgulla,49,33,20,False
+2026-11-13,bread loaf,30,19,40,False
+2026-11-13,pastry,23,14,50,False
+2026-11-14,samosa,62,46,15,False
+2026-11-14,paneer patty,38,28,30,False
+2026-11-14,rasgulla,49,36,20,False
+2026-11-14,bread loaf,28,20,40,False
+2026-11-14,pastry,25,18,50,False
+2026-11-15,samosa,64,55,15,False
+2026-11-15,paneer patty,39,32,30,False
+2026-11-15,rasgulla,48,40,20,False
+2026-11-15,bread loaf,29,24,40,False
+2026-11-15,pastry,24,19,50,False
+2026-11-16,samosa,82,58,15,True
+2026-11-16,paneer patty,50,40,30,True
+2026-11-16,rasgulla,64,45,20,True
+2026-11-16,bread loaf,37,27,40,True
+2026-11-16,pastry,31,22,50,True
+2026-11-17,samosa,62,31,15,False
+2026-11-17,paneer patty,38,18,30,False
+2026-11-17,rasgulla,48,20,20,False
+2026-11-17,bread loaf,28,14,40,False
+2026-11-17,pastry,24,11,50,False
+2026-11-18,samosa,67,35,15,False
+2026-11-18,paneer patty,38,23,30,False
+2026-11-18,rasgulla,47,24,20,False
+2026-11-18,bread loaf,29,16,40,False
+2026-11-18,pastry,23,12,50,False
+2026-11-19,samosa,67,33,15,False
+2026-11-19,paneer patty,40,24,30,False
+2026-11-19,rasgulla,50,29,20,False
+2026-11-19,bread loaf,28,17,40,False
+2026-11-19,pastry,25,12,50,False
+2026-11-20,samosa,66,43,15,False
+2026-11-20,paneer patty,41,25,30,False
+2026-11-20,rasgulla,50,30,20,False
+2026-11-20,bread loaf,29,20,40,False
+2026-11-20,pastry,24,16,50,False
+2026-11-21,samosa,65,50,15,False
+2026-11-21,paneer patty,39,32,30,False
+2026-11-21,rasgulla,50,36,20,False
+2026-11-21,bread loaf,29,21,40,False
+2026-11-21,pastry,25,17,50,False
+2026-11-22,samosa,64,53,15,False
+2026-11-22,paneer patty,40,33,30,False
+2026-11-22,rasgulla,50,36,20,False
+2026-11-22,bread loaf,28,25,40,False
+2026-11-22,pastry,24,19,50,False
+2026-11-23,samosa,63,31,15,False
+2026-11-23,paneer patty,42,20,30,False
+2026-11-23,rasgulla,46,24,20,False
+2026-11-23,bread loaf,28,15,40,False
+2026-11-23,pastry,24,12,50,False
+2026-11-24,samosa,63,32,15,False
+2026-11-24,paneer patty,41,19,30,False
+2026-11-24,rasgulla,48,25,20,False
+2026-11-24,bread loaf,29,12,40,False
+2026-11-24,pastry,25,11,50,False
+2026-11-25,samosa,65,33,15,False
+2026-11-25,paneer patty,41,22,30,False
+2026-11-25,rasgulla,50,27,20,False
+2026-11-25,bread loaf,28,15,40,False
+2026-11-25,pastry,25,13,50,False
+2026-11-26,samosa,64,39,15,False
+2026-11-26,paneer patty,42,23,30,False
+2026-11-26,rasgulla,49,25,20,False
+2026-11-26,bread loaf,28,16,40,False
+2026-11-26,pastry,24,13,50,False
+2026-11-27,samosa,62,40,15,False
+2026-11-27,paneer patty,41,24,30,False
+2026-11-27,rasgulla,49,34,20,False
+2026-11-27,bread loaf,29,18,40,False
+2026-11-27,pastry,24,15,50,False
