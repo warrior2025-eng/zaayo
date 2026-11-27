@@ -1,20 +1,24 @@
 "use client";
-// Shop: customer ka QR token daalo / paste karo -> order "picked"
+// Shop: type or paste the customer's QR token -> order becomes "picked up"
+import { CheckCircle2, ClipboardPaste, ScanLine } from "lucide-react";
 import { useState } from "react";
-import { ErrorBox, Loading } from "@/components/bits";
+import { Alert, Button, Card, Input, LoadingCards, PageTitle } from "@/components/ui";
 import { useRequireShop } from "@/components/useRequireShop";
 import { api } from "@/lib/api";
 import { rupee } from "@/lib/format";
+import { useErrorText, useI18n } from "@/lib/i18n";
 import type { Order } from "@/lib/types";
 
 export default function VerifyPage() {
   const session = useRequireShop();
+  const { t } = useI18n();
+  const errText = useErrorText();
   const [token, setToken] = useState("");
-  const [result, setResult] = useState<{ message: string; order: Order } | null>(null);
+  const [result, setResult] = useState<Order | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  if (!session) return <Loading />;
+  if (!session) return <LoadingCards count={1} />;
 
   const verify = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -22,10 +26,11 @@ export default function VerifyPage() {
     setError("");
     setResult(null);
     try {
-      setResult(await api("/shop/verify", { body: { token }, auth: true }));
+      const r = await api<{ order: Order }>("/shop/verify", { body: { token }, auth: true });
+      setResult(r.order);
       setToken("");
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err) {
+      setError(errText(err));
     }
     setBusy(false);
   };
@@ -34,41 +39,42 @@ export default function VerifyPage() {
     try {
       setToken((await navigator.clipboard.readText()).trim());
     } catch {
-      setError("Clipboard padh nahi paaye, haath se type karo");
+      setError(t("verify.pasteFailed"));
     }
   };
 
   return (
     <div className="mx-auto max-w-sm space-y-4">
-      <h1 className="text-2xl font-extrabold">QR verify</h1>
-      <p className="text-sm text-stone-600">Customer ke QR ke neeche likha code (jaise ZY-1A2B3C4D) yahan daalo.</p>
-      <form onSubmit={verify} className="card space-y-3">
-        <input
-          className="input text-center font-mono text-xl uppercase tracking-widest"
-          placeholder="ZY-XXXXXXXX"
-          value={token}
-          onChange={(e) => setToken(e.target.value)}
-          autoFocus
-        />
-        <div className="grid grid-cols-2 gap-2">
-          <button type="button" className="btn-ghost" onClick={paste}>
-            📋 Paste
-          </button>
-          <button className="btn-primary" disabled={busy || !token.trim()}>
-            {busy ? "Check…" : "Verify"}
-          </button>
-        </div>
-      </form>
-      {error && <ErrorBox error={error} />}
+      <PageTitle title={t("verify.title")} subtitle={t("verify.subtitle")} />
+      <Card>
+        <form onSubmit={verify} className="space-y-3">
+          <Input
+            className="h-12 text-center font-mono text-lg uppercase tracking-widest"
+            placeholder={t("verify.placeholder")}
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+            autoFocus
+            aria-label={t("verify.title")}
+            data-testid="verify-input"
+          />
+          <div className="grid grid-cols-2 gap-2">
+            <Button type="button" variant="secondary" icon={ClipboardPaste} onClick={paste}>
+              {t("verify.paste")}
+            </Button>
+            <Button type="submit" icon={ScanLine} loading={busy} disabled={!token.trim()} data-testid="verify-submit">
+              {busy ? t("verify.checking") : t("verify.submit")}
+            </Button>
+          </div>
+        </form>
+      </Card>
+      {error && <Alert>{error}</Alert>}
       {result && (
-        <div className="card border-brand bg-brand-light text-center">
-          <p className="text-4xl">✅</p>
-          <p className="mt-1 text-lg font-extrabold text-brand-dark">{result.message}</p>
-          <p className="text-sm text-stone-700">
-            {result.order.qty} × {result.order.bag?.title} · {rupee(result.order.amount)}
-          </p>
-          <p className="mt-2 text-xs text-stone-500">Customer ab &quot;Mere orders&quot; me rating de sakta hai.</p>
-        </div>
+        <Card className="border-green-200 bg-green-50 text-center" data-testid="verify-ok">
+          <CheckCircle2 className="mx-auto h-10 w-10 text-brand" aria-hidden />
+          <p className="mt-2 text-lg font-semibold text-green-900">{t("verify.done", { id: result.id })}</p>
+          <p className="text-sm text-stone-700">{t("verify.detail", { qty: result.qty, title: result.bag?.title || "", amount: rupee(result.amount) })}</p>
+          <p className="mt-2 text-xs text-stone-500">{t("verify.next")}</p>
+        </Card>
       )}
     </div>
   );

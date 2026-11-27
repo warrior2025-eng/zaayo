@@ -1,35 +1,42 @@
 "use client";
-// DEMO login: phone + OTP 1234. Koi SMS nahi jaata.
+// DEMO login: phone + OTP 1234 (no SMS), or one-click demo accounts.
+import { ShoppingBag, Store } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { DemoTag, ErrorBox } from "@/components/bits";
+import { Alert, Button, Card, DemoBadge, Field, Input, PageTitle } from "@/components/ui";
 import { api } from "@/lib/api";
 import { setSession, type Session } from "@/lib/auth";
+import { DEMO_ACCOUNTS, demoLogin } from "@/lib/demo";
+import { useErrorText, useI18n } from "@/lib/i18n";
 
-const DEMO = { customer: "9000000002", shop: "9000000001" };
+type Role = "customer" | "shop";
 
 export default function LoginPage() {
+  const { t } = useI18n();
+  const errText = useErrorText();
   const router = useRouter();
-  const [role, setRole] = useState<"customer" | "shop">("customer");
-  const [phone, setPhone] = useState(DEMO.customer);
+  const [role, setRole] = useState<Role>("customer");
+  const [phone, setPhone] = useState(DEMO_ACCOUNTS.customer.phone);
   const [otp, setOtp] = useState("");
   const [otpSent, setOtpSent] = useState(false);
   const [next, setNext] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  // URL se ?role=shop&next=/shop padho (useSearchParams ki jagah, taaki build simple rahe)
+  // Read ?role=shop&next=/shop from the URL (window.location keeps the static build simple)
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
-    const r = q.get("role") === "shop" ? "shop" : "customer";
+    const r: Role = q.get("role") === "shop" ? "shop" : "customer";
     setRole(r);
-    setPhone(DEMO[r]);
+    setPhone(DEMO_ACCOUNTS[r].phone);
     setNext(q.get("next") || "");
   }, []);
 
-  const switchRole = (r: "customer" | "shop") => {
+  const afterLogin = (s: Session) => router.push(next || (s.role === "shop" ? "/shop" : "/"));
+
+  const switchRole = (r: Role) => {
     setRole(r);
-    setPhone(DEMO[r]);
+    setPhone(DEMO_ACCOUNTS[r].phone);
     setOtpSent(false);
     setOtp("");
     setError("");
@@ -38,7 +45,7 @@ export default function LoginPage() {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!otpSent) {
-      if (phone.replace(/\D/g, "").length !== 10) return setError("10 digit ka number daalo");
+      if (phone.replace(/\D/g, "").length !== 10) return setError(t("login.phoneInvalid"));
       setOtpSent(true);
       setError("");
       return;
@@ -47,58 +54,87 @@ export default function LoginPage() {
     try {
       const s = await api<Session>("/auth/login", { body: { phone, otp, role } });
       setSession(s);
-      router.push(next || (s.role === "shop" ? "/shop" : "/"));
-    } catch (err: any) {
-      setError(err.message);
+      afterLogin(s);
+    } catch (err) {
+      setError(errText(err));
+    }
+    setBusy(false);
+  };
+
+  const oneClick = async (kind: Role) => {
+    setBusy(true);
+    setError("");
+    try {
+      afterLogin(await demoLogin(kind));
+    } catch (err) {
+      setError(errText(err));
     }
     setBusy(false);
   };
 
   return (
     <div className="mx-auto max-w-sm space-y-4">
-      <h1 className="text-2xl font-extrabold">Login karo</h1>
-      <div className="grid grid-cols-2 gap-1 rounded-xl bg-stone-200 p-1 text-sm font-semibold">
+      <PageTitle title={t("login.title")} />
+      <div className="grid grid-cols-2 gap-1 rounded-xl bg-stone-200/70 p-1 text-sm font-medium" role="tablist">
         {(["customer", "shop"] as const).map((r) => (
           <button
             key={r}
+            role="tab"
+            aria-selected={role === r}
+            data-testid={`role-${r}`}
             onClick={() => switchRole(r)}
-            className={`rounded-lg py-2 ${role === r ? "bg-white text-brand shadow" : "text-stone-600"}`}
+            className={`flex items-center justify-center gap-1.5 rounded-lg py-2 ${role === r ? "bg-white text-stone-900 shadow-sm" : "text-stone-600"}`}
           >
-            {r === "customer" ? "🛍️ Customer" : "🏪 Shop"}
+            {r === "customer" ? <ShoppingBag className="h-4 w-4" aria-hidden /> : <Store className="h-4 w-4" aria-hidden />}
+            {t(`login.${r}`)}
           </button>
         ))}
       </div>
 
-      <form onSubmit={submit} className="card space-y-3">
-        <div>
-          <label className="label">Phone number</label>
-          <input className="input" inputMode="numeric" value={phone} onChange={(e) => setPhone(e.target.value)} disabled={otpSent} />
-        </div>
-        {otpSent && (
-          <div>
-            <label className="label">OTP</label>
-            <input className="input tracking-[0.4em]" inputMode="numeric" maxLength={4} autoFocus value={otp} onChange={(e) => setOtp(e.target.value)} placeholder="••••" />
-            <p className="mt-1 text-xs text-stone-500">
-              <DemoTag /> Demo OTP: <b>1234</b> (koi SMS nahi jaata)
-            </p>
-          </div>
-        )}
-        {error && <ErrorBox error={error} />}
-        <button className="btn-primary w-full" disabled={busy}>
-          {!otpSent ? "OTP bhejo" : busy ? "Login ho raha hai…" : "Login"}
-        </button>
-        {otpSent && (
-          <button type="button" className="w-full text-xs text-stone-500 underline" onClick={() => setOtpSent(false)}>
-            Number badlo
-          </button>
-        )}
-      </form>
+      <Card>
+        <form onSubmit={submit} className="space-y-3">
+          <Field label={t("login.phone")} htmlFor="phone">
+            <Input id="phone" inputMode="numeric" value={phone} onChange={(e) => setPhone(e.target.value)} disabled={otpSent} data-testid="phone" />
+          </Field>
+          {otpSent && (
+            <Field label={t("login.otp")} htmlFor="otp">
+              <Input id="otp" inputMode="numeric" maxLength={4} autoFocus value={otp} onChange={(e) => setOtp(e.target.value)} placeholder="1234" className="tracking-[0.4em]" data-testid="otp" />
+              <p className="mt-1.5 flex items-center gap-2 text-xs text-stone-500">
+                <DemoBadge /> {t("login.otpHint")}
+              </p>
+            </Field>
+          )}
+          {error && <Alert>{error}</Alert>}
+          <Button type="submit" className="w-full" loading={busy} data-testid="login-submit">
+            {!otpSent ? t("login.sendOtp") : busy ? t("login.submitting") : t("login.submit")}
+          </Button>
+          {otpSent && (
+            <button type="button" className="w-full text-xs text-stone-500 underline underline-offset-2" onClick={() => setOtpSent(false)}>
+              {t("login.changeNumber")}
+            </button>
+          )}
+        </form>
+      </Card>
 
-      <div className="rounded-2xl border border-dashed border-accent bg-accent-light/50 p-3 text-xs text-stone-700">
-        <p className="font-bold text-orange-700">Demo logins</p>
-        <p>Shop (Demo Sharma Bakery): 9000000001 · OTP 1234</p>
-        <p>Customer: 9000000002 · OTP 1234</p>
-      </div>
+      <Card className="space-y-3 !bg-stone-50">
+        <div className="flex items-center gap-2">
+          <p className="text-sm font-semibold text-stone-800">{t("login.demoLogins")}</p>
+          <DemoBadge />
+        </div>
+        <div className="space-y-0.5 text-xs text-stone-600">
+          <p>{t("login.demoShopLine")}</p>
+          <p>{t("login.demoCustomerLine")}</p>
+        </div>
+        <p className="text-xs text-stone-500">{t("login.oneClick")}</p>
+        <div className="grid grid-cols-2 gap-2">
+          <Button variant="secondary" size="sm" icon={Store} onClick={() => oneClick("shop")} disabled={busy}>
+            {t("demo.shop")}
+          </Button>
+          <Button variant="secondary" size="sm" icon={ShoppingBag} onClick={() => oneClick("customer")} disabled={busy}>
+            {t("demo.customer")}
+          </Button>
+        </div>
+      </Card>
     </div>
   );
 }

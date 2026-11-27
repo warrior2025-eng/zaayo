@@ -1,15 +1,28 @@
 "use client";
-// Customer ke orders + pickup ke baad rating (Trust Score isi se banta hai)
-import Link from "next/link";
+// Customer orders + rating after pickup (Trust Score comes from these ratings)
+import { QrCode, ReceiptText, Star } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { ErrorBox, Loading } from "@/components/bits";
+import { Alert, Badge, Button, ButtonLink, Card, EmptyState, LoadingCards, PageTitle } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useSession } from "@/lib/auth";
 import { fmtDate, fmtTime, rupee } from "@/lib/format";
+import { useErrorText, useI18n } from "@/lib/i18n";
 import type { Order } from "@/lib/types";
 
+function Stars({ value }: { value: number }) {
+  return (
+    <span className="inline-flex" aria-label={`${value}/5`}>
+      {[1, 2, 3, 4, 5].map((n) => (
+        <Star key={n} className={`h-4 w-4 ${n <= value ? "fill-amber-400 text-amber-400" : "text-stone-300"}`} aria-hidden />
+      ))}
+    </span>
+  );
+}
+
 function RateBox({ order, phone, onDone }: { order: Order; phone: string; onDone: () => void }) {
+  const { t } = useI18n();
+  const errText = useErrorText();
   const [stars, setStars] = useState(5);
   const [onTime, setOnTime] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -19,35 +32,37 @@ function RateBox({ order, phone, onDone }: { order: Order; phone: string; onDone
     try {
       await api(`/orders/${order.id}/rate`, { body: { rating: stars, on_time: onTime, customer_phone: phone } });
       onDone();
-    } catch (e: any) {
-      setErr(e.message);
+    } catch (e) {
+      setErr(errText(e));
     }
     setBusy(false);
   };
   return (
-    <div className="mt-3 rounded-xl bg-amber-50 p-3">
-      <p className="text-sm font-semibold">Khana kaisa tha?</p>
-      <div className="my-1 flex gap-1 text-2xl">
+    <div className="mt-3 space-y-2 rounded-xl bg-stone-50 p-3" data-testid="rate-box">
+      <p className="text-sm font-medium">{t("orders.rateTitle")}</p>
+      <div className="flex gap-1">
         {[1, 2, 3, 4, 5].map((n) => (
-          <button key={n} onClick={() => setStars(n)} aria-label={`${n} star`} className={n <= stars ? "text-amber-500" : "text-stone-300"}>
-            ★
+          <button key={n} onClick={() => setStars(n)} aria-label={t("orders.star", { n })} className="rounded p-0.5">
+            <Star className={`h-6 w-6 ${n <= stars ? "fill-amber-400 text-amber-400" : "text-stone-300"}`} aria-hidden />
           </button>
         ))}
       </div>
-      <label className="flex items-center gap-2 text-sm">
+      <label className="flex items-center gap-2 text-sm text-stone-700">
         <input type="checkbox" checked={onTime} onChange={(e) => setOnTime(e.target.checked)} className="h-4 w-4 accent-green-600" />
-        Shop ne time pe diya
+        {t("orders.onTime")}
       </label>
-      {err && <p className="mt-1 text-xs text-red-600">{err}</p>}
-      <button className="btn-primary mt-2 w-full py-2" onClick={submit} disabled={busy}>
-        Rating bhejo
-      </button>
+      {err && <Alert>{err}</Alert>}
+      <Button size="sm" className="w-full" onClick={submit} loading={busy} data-testid="rate-submit">
+        {t("orders.submit")}
+      </Button>
     </div>
   );
 }
 
 export default function OrdersPage() {
   const [session, ready] = useSession();
+  const { t, locale } = useI18n();
+  const errText = useErrorText();
   const router = useRouter();
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [error, setError] = useState("");
@@ -60,62 +75,48 @@ export default function OrdersPage() {
     if (!session || session.role !== "customer") return;
     api<{ orders: Order[] }>(`/orders?phone=${session.phone}`)
       .then((d) => setOrders(d.orders))
-      .catch((e) => setError(e.message));
-  }, [session]);
+      .catch((e) => setError(errText(e)));
+  }, [session, errText]);
 
   useEffect(() => {
     load();
   }, [load]);
 
-  if (!ready || session?.role !== "customer") return <Loading />;
+  if (!ready || session?.role !== "customer") return <LoadingCards count={2} />;
 
   return (
-    <div className="mx-auto max-w-lg space-y-3">
-      <h1 className="text-2xl font-extrabold">Mere orders</h1>
-      {error && <ErrorBox error={error} onRetry={load} />}
-      {orders === null && !error && <Loading />}
-      {orders?.length === 0 && (
-        <div className="card text-center text-sm text-stone-600">
-          Abhi koi order nahi.{" "}
-          <Link href="/" className="font-semibold text-brand underline">
-            Bags dekho
-          </Link>
-        </div>
-      )}
+    <div className="mx-auto max-w-xl space-y-4">
+      <PageTitle title={t("orders.title")} />
+      {error && <Alert onRetry={load}>{error}</Alert>}
+      {orders === null && !error && <LoadingCards count={2} />}
+      {orders?.length === 0 && <EmptyState icon={ReceiptText} title={t("orders.empty")} action={<ButtonLink href="/">{t("orders.browse")}</ButtonLink>} />}
       {orders?.map((o) => (
-        <div key={o.id} className="card">
-          <div className="flex items-start justify-between gap-2">
-            <div>
+        <Card key={o.id} data-testid="order-card">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
               <p className="text-xs text-stone-500">
-                #{o.id} · {fmtDate(o.created_at)} {fmtTime(o.created_at)} · {o.shop?.name}
+                #{o.id} · {fmtDate(o.created_at, locale)} {fmtTime(o.created_at)} · {o.shop?.name}
               </p>
-              <p className="font-bold">
+              <p className="font-semibold text-stone-900">
                 {o.qty} × {o.bag?.title}
               </p>
               <p className="text-sm text-stone-600">{rupee(o.amount)}</p>
             </div>
-            <span
-              className={`shrink-0 rounded-full px-2 py-1 text-xs font-semibold ${
-                o.status === "picked" ? "bg-brand-light text-brand-dark" : o.status === "refunded" ? "bg-red-50 text-red-700" : "bg-amber-50 text-amber-800"
-              }`}
-            >
-              {o.status_label}
-            </span>
+            <Badge tone={o.status === "picked" ? "green" : o.status === "refunded" ? "red" : "amber"}>{t(`status.${o.status}`)}</Badge>
           </div>
           {o.status === "paid" && (
-            <Link href={`/order/${o.id}`} className="btn-ghost mt-3 w-full py-2">
-              QR dikhao ({o.qr_token})
-            </Link>
+            <ButtonLink href={`/order/${o.id}`} variant="secondary" size="sm" icon={QrCode} className="mt-3 w-full">
+              {t("orders.showQr")} · <span className="font-mono">{o.qr_token}</span>
+            </ButtonLink>
           )}
           {o.status === "picked" && o.rating === null && <RateBox order={o} phone={session.phone} onDone={load} />}
           {o.rating !== null && (
-            <p className="mt-2 text-sm text-amber-600">
-              {"★".repeat(o.rating)}
-              <span className="text-stone-300">{"★".repeat(5 - o.rating)}</span>
-              <span className="ml-2 text-xs text-stone-500">{o.on_time ? "Time pe mila" : "Late mila"}</span>
+            <p className="mt-2 flex items-center gap-2 text-sm" data-testid="rated">
+              <Stars value={o.rating} />
+              <span className="text-xs text-stone-500">{o.on_time ? t("orders.onTimeYes") : t("orders.onTimeNo")}</span>
             </p>
           )}
-        </div>
+        </Card>
       ))}
     </div>
   );

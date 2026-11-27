@@ -1,39 +1,32 @@
 "use client";
-// Shop Dashboard: "Barbadi ka Hisaab" + aaj ke bags & orders
-import Link from "next/link";
+// Shop dashboard: "Barbadi ka Hisaab" + today's bags & orders
+import { Cloud, HandHeart, IndianRupee, Moon, Plus, QrCode, RefreshCw, Trash2, TrendingDown, Utensils, Wallet } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { DemoTag, ErrorBox, FoodDot, Loading, TrustBadge } from "@/components/bits";
+import FoodMark from "@/components/FoodMark";
+import TrustBadge from "@/components/TrustBadge";
+import { Alert, Badge, Button, ButtonLink, Card, DemoBadge, LoadingCards, StatCard } from "@/components/ui";
 import { useRequireShop } from "@/components/useRequireShop";
 import { api } from "@/lib/api";
 import { fmtTime, rupee } from "@/lib/format";
+import { useErrorText, useI18n } from "@/lib/i18n";
 import type { Bag, Order, ShopInfo } from "@/lib/types";
 
 type Dash = {
   shop: ShopInfo;
-  period: string;
-  hisaab: {
-    wasted_before: number;
-    recovered: number;
-    donated_value: number;
-    meals_saved: number;
-    food_kg: number;
-    co2_kg: number;
-    bags_sold: number;
-    bags_donated: number;
-  };
+  period_days: number;
+  hisaab: { wasted_before: number; recovered: number; donated_value: number; meals_saved: number; food_kg: number; co2_kg: number; bags_sold: number; bags_donated: number };
   today_bags: Bag[];
   today_orders: Order[];
 };
 
-const STATUS: Record<string, string> = {
-  live: "bg-brand-light text-brand-dark",
-  sold_out: "bg-stone-200 text-stone-700",
-  donated: "bg-sky-50 text-sky-700",
-  cancelled: "bg-red-50 text-red-700",
+const STATUS_TONE: Record<string, "green" | "neutral" | "blue" | "red" | "amber"> = {
+  live: "green", sold_out: "neutral", donated: "blue", cancelled: "red", paid: "amber", picked: "green", refunded: "red",
 };
 
 export default function ShopDashboard() {
   const session = useRequireShop();
+  const { t } = useI18n();
+  const errText = useErrorText();
   const [d, setD] = useState<Dash | null>(null);
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
@@ -45,155 +38,148 @@ export default function ShopDashboard() {
         setD(x);
         setError("");
       })
-      .catch((e) => setError(e.message));
-  }, []);
+      .catch((e) => setError(errText(e)));
+  }, [errText]);
 
   useEffect(() => {
     if (!session) return;
     load();
-    const t = setInterval(load, 30000);
-    return () => clearInterval(t);
+    const iv = setInterval(load, 30000);
+    return () => clearInterval(iv);
   }, [session, load]);
 
-  const act = async (key: string, fn: () => Promise<any>) => {
+  const act = async (key: string, fn: () => Promise<string>) => {
     setBusy(key);
     setMsg("");
     try {
-      const r = await fn();
-      setMsg(r?.message || "Ho gaya ✓");
+      setMsg(await fn());
       load();
-    } catch (e: any) {
-      setError(e.message);
+    } catch (e) {
+      setError(errText(e));
     }
     setBusy("");
   };
 
-  if (!session) return <Loading />;
-  if (error && !d) return <ErrorBox error={error} onRetry={load} />;
-  if (!d) return <Loading text="Hisaab ban raha hai…" />;
+  const runClosing = () =>
+    act("close", async () => {
+      const r = await api<{ donated: number }>("/donations/run-closing", { method: "POST", auth: true });
+      return r.donated ? t("shop.closingDone", { n: r.donated }) : t("shop.closingNone");
+    });
+  const resetDemo = () => {
+    if (!confirm(t("home.resetConfirm"))) return;
+    act("reset", async () => {
+      await api("/demo/reset", { method: "POST" });
+      return t("home.resetDone");
+    });
+  };
+  const cancelBag = (id: number) => {
+    if (!confirm(t("shop.cancelConfirm"))) return;
+    act(`c${id}`, async () => {
+      const r = await api<{ refunded_orders: number }>(`/shop/bags/${id}/cancel`, { method: "POST", auth: true });
+      return t("shop.cancelled", { n: r.refunded_orders });
+    });
+  };
+
+  if (!session) return <LoadingCards count={2} />;
+  if (error && !d) return <Alert onRetry={load}>{error}</Alert>;
+  if (!d) return <LoadingCards count={3} />;
 
   const h = d.hisaab;
-  const cards = [
-    { label: "Zaayo se pehle barbadi", value: rupee(h.wasted_before), note: "Σ (bana − bika) × price", tone: "text-red-600" },
-    { label: "Zaayo se wapas mila", value: rupee(h.recovered), note: `${h.bags_sold} bags bike`, tone: "text-brand" },
-    { label: "Donate kiya (food value)", value: rupee(h.donated_value), note: `${h.bags_donated} bags NGO/gaushala`, tone: "text-sky-700" },
-    { label: "Meals bachaye", value: h.meals_saved.toLocaleString("en-IN"), note: "1 bag ≈ 1 meal", tone: "text-accent" },
-    { label: "CO₂ bachaya (estimate)", value: `${h.co2_kg} kg`, note: `${h.food_kg} kg khana × 2.5 kg CO₂e`, tone: "text-stone-800" },
-  ];
-
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-extrabold">{d.shop.name}</h1>
-          <div className="mt-1 flex items-center gap-2 text-xs text-stone-500">
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold tracking-tight text-stone-900">{d.shop.name}</h1>
+          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-stone-500">
             <TrustBadge score={d.shop.trust_score} isNew={d.shop.trust_new} />
-            <span>FSSAI {d.shop.fssai_no}</span>
-            <span>· {d.shop.ratings_count} ratings</span>
+            <span>{t("bag.fssai", { no: d.shop.fssai_no })}</span>
+            <span>· {t("trust.ratings", { n: d.shop.ratings_count })}</span>
           </div>
         </div>
-        <Link href="/shop/new-bag" className="btn-accent">
-          🎙️ Naya bag daalo
-        </Link>
+        <ButtonLink href="/shop/new-bag" variant="accent" icon={Plus}>
+          {t("shop.addBag")}
+        </ButtonLink>
       </div>
 
-      <section>
-        <div className="mb-2 flex items-center gap-2">
-          <h2 className="text-lg font-extrabold">Barbadi ka Hisaab</h2>
-          <span className="text-xs text-stone-500">({d.period})</span>
-          <DemoTag>Sample data</DemoTag>
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-baseline gap-2">
+          <h2 className="text-lg font-semibold text-stone-900">{t("shop.hisaab")}</h2>
+          <span className="text-sm text-stone-500">{t("shop.hisaabSub", { n: d.period_days })}</span>
+          <DemoBadge />
         </div>
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
-          {cards.map((c) => (
-            <div key={c.label} className="card">
-              <p className="text-xs font-medium text-stone-500">{c.label}</p>
-              <p className={`mt-1 text-2xl font-extrabold ${c.tone}`}>{c.value}</p>
-              <p className="mt-0.5 text-[11px] text-stone-400">{c.note}</p>
-            </div>
-          ))}
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5" data-testid="hisaab">
+          <StatCard label={t("shop.wasted")} value={rupee(h.wasted_before)} note={t("shop.wastedNote")} icon={Trash2} tone="red" testId="stat-wasted" />
+          <StatCard label={t("shop.recovered")} value={rupee(h.recovered)} note={t("shop.recoveredNote", { n: h.bags_sold })} icon={IndianRupee} tone="green" testId="stat-recovered" />
+          <StatCard label={t("shop.donated")} value={rupee(h.donated_value)} note={t("shop.donatedNote", { n: h.bags_donated })} icon={HandHeart} tone="blue" />
+          <StatCard label={t("shop.meals")} value={h.meals_saved.toLocaleString("en-IN")} note={t("shop.mealsNote")} icon={Utensils} tone="orange" />
+          <StatCard label={t("shop.co2")} value={`${h.co2_kg} kg`} note={t("shop.co2Note", { kg: h.food_kg })} icon={Cloud} />
         </div>
       </section>
 
-      <section className="grid gap-3 sm:grid-cols-4">
-        <Link href="/shop/verify" className="btn-ghost">📷 QR verify</Link>
-        <Link href="/shop/zaayo-sense" className="btn-ghost">🤖 ZaayoSense</Link>
-        <button
-          className="btn-ghost border-sky-300 text-sky-700"
-          disabled={!!busy}
-          onClick={() => act("close", () => api("/donations/run-closing", { method: "POST", auth: true }))}
-        >
-          {busy === "close" ? "Chal raha hai…" : "🌙 Closing abhi chalao (demo)"}
-        </button>
-        <button
-          className="btn-ghost text-stone-500"
-          disabled={!!busy}
-          onClick={() => confirm("Demo data reset karein?") && act("reset", () => api("/demo/reset", { method: "POST" }))}
-        >
-          {busy === "reset" ? "Reset…" : "↻ Reset demo data"}
-        </button>
+      <section className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <ButtonLink href="/shop/verify" variant="secondary" icon={QrCode}>
+          {t("nav.verify")}
+        </ButtonLink>
+        <ButtonLink href="/shop/zaayo-sense" variant="secondary" icon={TrendingDown}>
+          {t("nav.sense")}
+        </ButtonLink>
+        <Button variant="secondary" icon={Moon} onClick={runClosing} loading={busy === "close"} disabled={!!busy} data-testid="run-closing">
+          {busy === "close" ? t("shop.running") : t("shop.runClosing")}
+        </Button>
+        <Button variant="ghost" icon={RefreshCw} onClick={resetDemo} loading={busy === "reset"} disabled={!!busy}>
+          {t("home.reset")}
+        </Button>
       </section>
-      {msg && <p className="rounded-xl bg-brand-light p-3 text-sm font-semibold text-brand-dark">{msg}</p>}
-      {error && <ErrorBox error={error} />}
+      {msg && (
+        <Alert tone="green">
+          <span data-testid="action-msg">{msg}</span>
+        </Alert>
+      )}
+      {error && <Alert>{error}</Alert>}
 
       <section className="grid gap-4 md:grid-cols-2">
-        <div>
-          <h2 className="mb-2 text-lg font-extrabold">Aaj ke bags</h2>
-          <div className="space-y-2">
-            {d.today_bags.length === 0 && <p className="card text-sm text-stone-500">Aaj koi bag nahi. Upar se naya daalo.</p>}
-            {d.today_bags.map((b) => (
-              <div key={b.id} className="card flex items-center justify-between gap-3 py-3">
-                <div className="min-w-0">
-                  <p className="truncate font-semibold">{b.title}</p>
-                  <p className="flex items-center gap-2 text-xs text-stone-500">
-                    <FoodDot type={b.food_type} withLabel={false} />
-                    {fmtTime(b.pickup_start)}–{fmtTime(b.pickup_end)} · {b.qty_left}/{b.qty_total} bache
-                    {b.status === "live" && ` · abhi ${rupee(b.current_price)}`}
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS[b.status] || ""}`}>{b.status}</span>
-                  {(b.status === "live" || b.status === "sold_out") && (
-                    <button
-                      className="text-xs font-semibold text-red-600 underline"
-                      disabled={!!busy}
-                      onClick={() =>
-                        confirm("Ye bag cancel karein? Paid orders ka refund (demo) shuru hoga.") &&
-                        act(`c${b.id}`, () => api(`/shop/bags/${b.id}/cancel`, { method: "POST", auth: true }))
-                      }
-                    >
-                      Cancel
-                    </button>
-                  )}
-                </div>
+        <div className="space-y-2">
+          <h2 className="text-lg font-semibold text-stone-900">{t("shop.todayBags")}</h2>
+          {d.today_bags.length === 0 && <Card className="text-sm text-stone-500">{t("shop.noBags")}</Card>}
+          {d.today_bags.map((b) => (
+            <Card key={b.id} className="flex flex-col gap-2 !py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3" data-testid="today-bag">
+              <div className="min-w-0">
+                <p className="truncate font-medium text-stone-900">{b.title}</p>
+                <p className="flex flex-wrap items-center gap-x-2 text-xs text-stone-500">
+                  <FoodMark type={b.food_type} withLabel={false} />
+                  {t("shop.bagLine", { start: fmtTime(b.pickup_start), end: fmtTime(b.pickup_end), left: b.qty_left, total: b.qty_total })}
+                  {b.status === "live" && <span className="font-medium text-brand-dark">{t("shop.nowPrice", { price: rupee(b.current_price) })}</span>}
+                </p>
               </div>
-            ))}
-          </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <Badge tone={STATUS_TONE[b.status]}>{t(`status.${b.status}`)}</Badge>
+                {(b.status === "live" || b.status === "sold_out") && (
+                  <Button variant="danger" size="sm" onClick={() => cancelBag(b.id)} disabled={!!busy} data-testid="cancel-bag">
+                    {t("shop.cancelBag")}
+                  </Button>
+                )}
+              </div>
+            </Card>
+          ))}
         </div>
-        <div>
-          <h2 className="mb-2 text-lg font-extrabold">Aaj ke orders</h2>
-          <div className="space-y-2">
-            {d.today_orders.length === 0 && <p className="card text-sm text-stone-500">Aaj abhi koi order nahi.</p>}
-            {d.today_orders.map((o) => (
-              <div key={o.id} className="card flex items-center justify-between gap-3 py-3">
-                <div className="min-w-0">
-                  <p className="truncate font-semibold">
-                    #{o.id} · {o.qty} × {o.bag?.title}
-                  </p>
-                  <p className="text-xs text-stone-500">
-                    {fmtTime(o.created_at)} · 📱 ••••{o.customer_phone.slice(-4)} · {rupee(o.amount)} ·{" "}
-                    <span className="font-mono">{o.qr_token}</span>
-                  </p>
-                </div>
-                <span
-                  className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${
-                    o.status === "picked" ? "bg-brand-light text-brand-dark" : o.status === "refunded" ? "bg-red-50 text-red-700" : "bg-amber-50 text-amber-800"
-                  }`}
-                >
-                  {o.status_label}
-                </span>
+        <div className="space-y-2">
+          <h2 className="text-lg font-semibold text-stone-900">{t("shop.todayOrders")}</h2>
+          {d.today_orders.length === 0 && <Card className="text-sm text-stone-500">{t("shop.noOrders")}</Card>}
+          {d.today_orders.map((o) => (
+            <Card key={o.id} className="flex flex-col gap-2 !py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+              <div className="min-w-0">
+                <p className="truncate font-medium text-stone-900">
+                  #{o.id} · {o.qty} × {o.bag?.title}
+                </p>
+                <p className="flex flex-wrap items-center gap-1 text-xs text-stone-500">
+                  <Wallet className="h-3.5 w-3.5" aria-hidden />
+                  {t("shop.orderLine", { time: fmtTime(o.created_at), phone: `••••${o.customer_phone.slice(-4)}`, amount: rupee(o.amount) })}
+                  <span className="whitespace-nowrap font-mono">· {o.qr_token}</span>
+                </p>
               </div>
-            ))}
-          </div>
+              <Badge tone={STATUS_TONE[o.status]}>{t(`status.${o.status}`)}</Badge>
+            </Card>
+          ))}
         </div>
       </section>
     </div>

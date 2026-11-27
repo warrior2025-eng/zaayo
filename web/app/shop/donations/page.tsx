@@ -1,15 +1,19 @@
 "use client";
-// Auto-Donate: closing pe bache bags NGO (ya 12 ghante se purane -> gaushala)
+// Auto-donate: unsold bags go to the nearest NGO; food packed >12 h ago goes to animal feed only.
+import { HandHeart, Moon, PawPrint, ShieldAlert, Users } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { DemoTag, ErrorBox, Loading } from "@/components/bits";
+import { Alert, Badge, Button, Card, DemoBadge, EmptyState, LoadingCards, PageTitle, StatCard } from "@/components/ui";
 import { useRequireShop } from "@/components/useRequireShop";
 import { api } from "@/lib/api";
 import { fmtDate, fmtTime, rupee } from "@/lib/format";
+import { useErrorText, useI18n } from "@/lib/i18n";
 
-type Don = { id: number; bag_title: string; route: string; route_label: string; ngo_name: string; qty: number; value: number; created_at: string };
+type Don = { id: number; bag_title: string; route: "ngo" | "animal_feed"; ngo_name: string; qty: number; value: number; created_at: string };
 
 export default function DonationsPage() {
   const session = useRequireShop();
+  const { t, locale } = useI18n();
+  const errText = useErrorText();
   const [data, setData] = useState<{ donations: Don[]; total_value: number; total_qty: number } | null>(null);
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
@@ -18,87 +22,79 @@ export default function DonationsPage() {
   const load = useCallback(() => {
     api("/shop/donations", { auth: true })
       .then(setData)
-      .catch((e) => setError(e.message));
-  }, []);
+      .catch((e) => setError(errText(e)));
+  }, [errText]);
 
   useEffect(() => {
     if (session) load();
   }, [session, load]);
 
-  if (!session) return <Loading />;
+  if (!session) return <LoadingCards count={2} />;
 
   const closing = async () => {
     setBusy(true);
     setMsg("");
     try {
-      const r = await api<{ message: string }>("/donations/run-closing", { method: "POST", auth: true });
-      setMsg(r.message);
+      const r = await api<{ donated: number }>("/donations/run-closing", { method: "POST", auth: true });
+      setMsg(r.donated ? t("shop.closingDone", { n: r.donated }) : t("shop.closingNone"));
       load();
-    } catch (e: any) {
-      setError(e.message);
+    } catch (e) {
+      setError(errText(e));
     }
     setBusy(false);
   };
 
   return (
-    <div className="mx-auto max-w-2xl space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-extrabold">Auto-Donate 💚</h1>
-          <p className="text-sm text-stone-600">Pickup khatam hote hi bache bags apne aap sabse paas wale NGO ko (har 60 sec check).</p>
-        </div>
-        <button className="btn-accent" onClick={closing} disabled={busy}>
-          {busy ? "Chal raha hai…" : "🌙 Closing abhi chalao (demo)"}
-        </button>
+    <div className="mx-auto max-w-3xl space-y-4">
+      <PageTitle
+        title={t("donations.title")}
+        subtitle={t("donations.subtitle")}
+        action={
+          <Button variant="accent" icon={Moon} onClick={closing} loading={busy} data-testid="run-closing">
+            {busy ? t("shop.running") : t("shop.runClosing")}
+          </Button>
+        }
+      />
+      {msg && (
+        <Alert tone="green">
+          <span data-testid="action-msg">{msg}</span>
+        </Alert>
+      )}
+      {error && <Alert>{error}</Alert>}
+      <div className="flex gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+        <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+        {t("donations.rule")}
       </div>
-      {msg && <p className="rounded-xl bg-brand-light p-3 text-sm font-semibold text-brand-dark">{msg}</p>}
-      {error && <ErrorBox error={error} />}
 
-      <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-        🛡️ Food safety rule: <b>12 ghante se purana</b> (packed_at) khana insaano ko nahi jaata. Wo sirf <b>animal feed (gaushala)</b> me jaata hai.
-      </div>
-
-      {!data && !error && <Loading />}
+      {!data && !error && <LoadingCards count={2} />}
       {data && (
         <>
           <div className="grid grid-cols-2 gap-3">
-            <div className="card">
-              <p className="text-xs text-stone-500">Total donate (food value)</p>
-              <p className="text-2xl font-extrabold text-sky-700">{rupee(data.total_value)}</p>
-            </div>
-            <div className="card">
-              <p className="text-xs text-stone-500">Bags donate</p>
-              <p className="text-2xl font-extrabold">{data.total_qty}</p>
-            </div>
+            <StatCard label={t("donations.total")} value={rupee(data.total_value)} icon={HandHeart} tone="blue" />
+            <StatCard label={t("donations.bags")} value={String(data.total_qty)} />
           </div>
+          {data.donations.length === 0 && <EmptyState icon={HandHeart} title={t("donations.empty")} />}
           <div className="space-y-2">
-            {data.donations.length === 0 && <p className="card text-sm text-stone-500">Abhi koi donation nahi.</p>}
             {data.donations.map((d) => (
-              <div key={d.id} className="card flex items-center justify-between gap-3 py-3">
+              <Card key={d.id} className="flex items-center justify-between gap-3 !py-3" data-testid="donation">
                 <div className="min-w-0">
-                  <p className="truncate font-semibold">
+                  <p className="truncate font-medium text-stone-900">
                     {d.qty} × {d.bag_title}
                   </p>
-                  <p className="text-xs text-stone-500">
-                    {fmtDate(d.created_at)} {fmtTime(d.created_at)} → {d.ngo_name}
-                  </p>
+                  <p className="text-xs text-stone-500">{t("donations.line", { date: fmtDate(d.created_at, locale), time: fmtTime(d.created_at), ngo: d.ngo_name })}</p>
                 </div>
                 <div className="shrink-0 text-right">
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
-                      d.route === "ngo" ? "bg-brand-light text-brand-dark" : "bg-amber-100 text-amber-800"
-                    }`}
-                  >
-                    {d.route === "ngo" ? "🤝 " : "🐄 "}
-                    {d.route_label}
-                  </span>
+                  <Badge tone={d.route === "ngo" ? "green" : "amber"}>
+                    {d.route === "ngo" ? <Users className="h-3 w-3" aria-hidden /> : <PawPrint className="h-3 w-3" aria-hidden />}
+                    <span data-testid="donation-route">{d.route === "ngo" ? t("donations.ngo") : t("donations.animal")}</span>
+                  </Badge>
                   <p className="mt-1 text-xs text-stone-500">{rupee(d.value)}</p>
                 </div>
-              </div>
+              </Card>
             ))}
           </div>
-          <p className="text-xs text-stone-500">
-            <DemoTag /> NGO aur gaushala ke naam demo hain.
+          <p className="flex items-center gap-2 text-xs text-stone-500">
+            <DemoBadge /> {t("donations.note")}
           </p>
         </>
       )}

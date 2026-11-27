@@ -1,13 +1,18 @@
-// Backend se baat karne ka ek hi helper. API URL env se aata hai.
+// One helper to talk to the backend. API URL comes from NEXT_PUBLIC_API_URL.
+// Errors keep the backend's `code` + `params` so the UI can translate them (see useErrorText in i18n.tsx).
 import { getSession } from "./auth";
 
 export const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/+$/, "");
 
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  code?: string;
+  params?: Record<string, string | number>;
+  constructor(message: string, status: number, code?: string, params?: Record<string, string | number>) {
     super(message);
     this.status = status;
+    this.code = code;
+    this.params = params;
   }
 }
 
@@ -28,7 +33,7 @@ export async function api<T = any>(path: string, opts: Opts = {}): Promise<T> {
       cache: "no-store",
     });
   } catch {
-    throw new ApiError("Server se connect nahi ho paaya. Free server jag raha ho sakta hai, 1 minute me dobara try karo.", 0);
+    throw new ApiError("network", 0, "network");
   }
   const text = await res.text();
   let data: any = null;
@@ -39,8 +44,8 @@ export async function api<T = any>(path: string, opts: Opts = {}): Promise<T> {
   }
   if (!res.ok) {
     const d = data?.detail;
-    const msg = typeof d === "string" ? d : Array.isArray(d) ? d.map((x: any) => x.msg).join(", ") : `Error ${res.status}`;
-    throw new ApiError(msg, res.status);
+    if (d && typeof d === "object" && !Array.isArray(d) && d.code) throw new ApiError(d.message || d.code, res.status, d.code, d.params);
+    throw new ApiError(typeof d === "string" ? d : `Error ${res.status}`, res.status);
   }
   return data as T;
 }

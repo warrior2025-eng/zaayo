@@ -1,17 +1,20 @@
 "use client";
-// Hindi Voice Listing: 🎙️ bolo -> draft -> confirm -> live. Text aur normal form bhi.
+// Voice listing: speak (Hindi, in every UI language) -> draft -> confirm -> live. Plain form and typing also work.
+import { ArrowRight, Check, Mic, Square } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { ErrorBox, FoodDot, Loading } from "@/components/bits";
+import { FoodIcon } from "@/components/FoodMark";
+import { Alert, Badge, Button, Card, Field, Input, LoadingCards, PageTitle } from "@/components/ui";
 import { useRequireShop } from "@/components/useRequireShop";
 import { api } from "@/lib/api";
-import { fmtTime, FOOD_TYPES, istTimeToIso, rupee } from "@/lib/format";
+import { FOOD_TYPE_KEYS, hhmm, istTimeToIso, rupee } from "@/lib/format";
+import { useErrorText, useI18n } from "@/lib/i18n";
 
 type Draft = {
   title: string;
-  qty_total: number;
-  original_value: number | null;
-  min_price: number | null;
+  qty_total: number | string;
+  original_value: number | string | null;
+  min_price: number | string | null;
   food_type: string;
   pickup_start: string;
   pickup_end: string;
@@ -21,28 +24,12 @@ type Draft = {
   heard?: string;
 };
 
-const EXAMPLE = "Aaj 5 bag 99 rupaye 9 baje tak veg";
-
-// ISO -> "HH:MM" (IST), time input ke liye
-const toHHMM = (iso: string) => fmtTime(iso);
-
-function emptyDraft(): Draft {
-  const now = new Date();
-  const end = new Date(now.getTime() + 3 * 3600 * 1000);
-  return {
-    title: "Surprise Zaayo Bag",
-    qty_total: 3,
-    original_value: 150,
-    min_price: 50,
-    food_type: "veg",
-    pickup_start: now.toISOString(),
-    pickup_end: end.toISOString(),
-    packed_at: now.toISOString(),
-  };
-}
+const FIELD_KEYS: Record<string, string> = { qty: "newBag.fieldQty", price: "newBag.fieldPrice", end_time: "newBag.fieldEnd" };
 
 export default function NewBagPage() {
   const session = useRequireShop();
+  const { t } = useI18n();
+  const errText = useErrorText();
   const router = useRouter();
   const [text, setText] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -55,18 +42,33 @@ export default function NewBagPage() {
   useEffect(() => {
     const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     setMicOk(!!SR);
+    return () => recRef.current?.abort?.();
   }, []);
 
-  if (!session) return <Loading />;
+  if (!session) return <LoadingCards count={1} />;
 
-  const parse = async (t: string) => {
-    if (!t.trim()) return;
+  const emptyDraft = (): Draft => {
+    const now = new Date();
+    return {
+      title: t("newBag.defaultName"),
+      qty_total: 3,
+      original_value: 150,
+      min_price: 50,
+      food_type: "veg",
+      pickup_start: now.toISOString(),
+      pickup_end: new Date(now.getTime() + 3 * 3600 * 1000).toISOString(),
+      packed_at: now.toISOString(),
+    };
+  };
+
+  const parse = async (sentence: string) => {
+    if (!sentence.trim()) return;
     setBusy(true);
     setError("");
     try {
-      setDraft(await api<Draft>("/voice/parse", { body: { text: t } }));
-    } catch (e: any) {
-      setError(e.message);
+      setDraft(await api<Draft>("/voice/parse", { body: { text: sentence } }));
+    } catch (e) {
+      setError(errText(e));
     }
     setBusy(false);
   };
@@ -75,18 +77,18 @@ export default function NewBagPage() {
     const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SR) return setMicOk(false);
     const rec = new SR();
-    rec.lang = "hi-IN";
+    rec.lang = "hi-IN"; // Hindi speech in every UI language
     rec.interimResults = true;
     rec.maxAlternatives = 1;
     let finalText = "";
     rec.onresult = (e: any) => {
-      let t = "";
-      for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript;
-      setText(t);
-      if (e.results[e.results.length - 1].isFinal) finalText = t;
+      let s = "";
+      for (let i = 0; i < e.results.length; i++) s += e.results[i][0].transcript;
+      setText(s);
+      if (e.results[e.results.length - 1].isFinal) finalText = s;
     };
     rec.onerror = (e: any) => {
-      setError(e.error === "not-allowed" ? "Mic permission nahi mili. Neeche likh ke try karo." : `Mic error: ${e.error}`);
+      setError(e.error === "not-allowed" ? t("newBag.micDenied") : t("newBag.micError", { err: e.error }));
       setListening(false);
     };
     rec.onend = () => {
@@ -99,11 +101,17 @@ export default function NewBagPage() {
     rec.start();
   };
 
-  const stopMic = () => recRef.current?.stop();
+  const set = (k: keyof Draft, v: unknown) => setDraft((d) => (d ? { ...d, [k]: v } : d));
+  const setTime = (k: "pickup_start" | "pickup_end" | "packed_at", value: string) => {
+    if (!value || !draft) return;
+    let iso = istTimeToIso(value);
+    if (k === "pickup_end" && new Date(iso) < new Date()) iso = istTimeToIso(value, 1); // already passed today -> tomorrow
+    set(k, new Date(iso).toISOString());
+  };
 
-  const confirmLive = async () => {
+  const goLive = async () => {
     if (!draft) return;
-    if (!draft.original_value || !draft.min_price) return setError("Price daalo");
+    if (!Number(draft.original_value) || !Number(draft.min_price)) return setError(t("newBag.needPrice"));
     setBusy(true);
     setError("");
     try {
@@ -121,125 +129,127 @@ export default function NewBagPage() {
         },
       });
       router.push("/shop");
-    } catch (e: any) {
-      setError(e.message);
+    } catch (e) {
+      setError(errText(e));
     }
     setBusy(false);
   };
 
-  const set = (k: keyof Draft, v: any) => setDraft((d) => (d ? { ...d, [k]: v } : d));
-  const setTime = (k: "pickup_start" | "pickup_end" | "packed_at", hhmm: string) => {
-    if (!hhmm || !draft) return;
-    let iso = istTimeToIso(hhmm);
-    // end time aaj nikal chuka hai to kal ka maano
-    if (k === "pickup_end" && new Date(iso) < new Date()) iso = istTimeToIso(hhmm, 1);
-    set(k, new Date(iso).toISOString());
-  };
+  const v = Number(draft?.original_value) || 0;
+  const m = Number(draft?.min_price) || 0;
 
   return (
-    <div className="mx-auto max-w-lg space-y-4">
-      <h1 className="text-2xl font-extrabold">Naya Zaayo Bag</h1>
+    <div className="mx-auto max-w-xl space-y-4">
+      <PageTitle title={t("newBag.title")} />
 
-      <div className="card space-y-3 text-center">
-        <p className="text-sm text-stone-600">Hindi/Hinglish me bolo, jaise:</p>
-        <button className="rounded-xl bg-stone-100 px-3 py-2 text-sm font-semibold text-stone-800" onClick={() => { setText(EXAMPLE); parse(EXAMPLE); }}>
-          &quot;{EXAMPLE}&quot; ↵
-        </button>
+      <Card className="space-y-4">
         <div>
+          <p className="font-semibold text-stone-900">{t("newBag.voiceTitle")}</p>
+          <p className="text-sm text-stone-500">{t("newBag.speakHint")}</p>
+        </div>
+        <button
+          onClick={() => {
+            const ex = t("newBag.example");
+            setText(ex);
+            parse(ex);
+          }}
+          className="w-full rounded-xl border border-dashed border-stone-300 bg-stone-50 px-3 py-2.5 text-left text-sm font-medium text-stone-800 hover:bg-stone-100"
+          data-testid="voice-example"
+        >
+          “{t("newBag.example")}”
+        </button>
+        <div className="flex flex-col items-center gap-2 py-2">
           <button
-            onClick={listening ? stopMic : startMic}
+            onClick={listening ? () => recRef.current?.stop() : startMic}
             disabled={!micOk || busy}
-            className={`mx-auto flex h-24 w-24 items-center justify-center rounded-full text-4xl text-white shadow-lg transition ${
-              listening ? "animate-pulse bg-red-500" : "bg-accent hover:bg-orange-600"
+            aria-label={listening ? t("newBag.stop") : t("newBag.tapToSpeak")}
+            className={`flex h-20 w-20 items-center justify-center rounded-full text-white shadow-sm transition ${
+              listening ? "bg-red-600 hover:bg-red-700" : "bg-brand hover:bg-brand-dark"
             } disabled:bg-stone-300`}
-            aria-label="Mic"
+            data-testid="mic"
           >
-            🎙️
+            {listening ? <Square className="h-7 w-7" aria-hidden /> : <Mic className="h-8 w-8" aria-hidden />}
           </button>
-          <p className="mt-2 text-xs text-stone-500">
-            {listening ? "Sun rahe hain… bolke ruk jao" : micOk ? "Tap karke bolo (Chrome/Edge me chalega)" : "Is browser me mic nahi chalega, Chrome/Edge use karo ya neeche likho"}
-          </p>
+          <p className="text-center text-xs text-stone-500">{listening ? t("newBag.listening") : micOk ? t("newBag.tapToSpeak") : t("newBag.noMic")}</p>
         </div>
         <div className="flex gap-2">
-          <input className="input" placeholder="Ya yahan likho…" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && parse(text)} />
-          <button className="btn-primary" onClick={() => parse(text)} disabled={busy || !text.trim()}>
-            Samjho
-          </button>
+          <Input placeholder={t("newBag.typeHere")} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && parse(text)} data-testid="voice-text" />
+          <Button onClick={() => parse(text)} disabled={busy || !text.trim()} icon={ArrowRight} className="shrink-0">
+            {t("newBag.parse")}
+          </Button>
         </div>
         {!draft && (
-          <button className="text-xs text-stone-500 underline" onClick={() => setDraft(emptyDraft())}>
-            Bina voice ke normal form bharo
+          <button className="w-full text-xs text-stone-500 underline underline-offset-2" onClick={() => setDraft(emptyDraft())}>
+            {t("newBag.manual")}
           </button>
         )}
-      </div>
+      </Card>
 
-      {error && <ErrorBox error={error} />}
+      {error && <Alert>{error}</Alert>}
 
       {draft && (
-        <div className="card space-y-3 border-accent">
-          <div className="flex items-center justify-between">
-            <h2 className="font-extrabold">Draft check karo</h2>
-            {draft.source && (
-              <span className="text-xs text-stone-500">{draft.source === "gemini" ? "🤖 Gemini AI" : "⚙️ Rule parser"}</span>
-            )}
+        <Card className="space-y-4 border-orange-200" data-testid="draft">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="font-semibold text-stone-900">{t("newBag.draftTitle")}</p>
+            {draft.source && <Badge tone="neutral">{draft.source === "gemini" ? t("newBag.sourceGemini") : t("newBag.sourceRule")}</Badge>}
           </div>
-          {draft.heard && <p className="text-xs italic text-stone-500">Suna: &quot;{draft.heard}&quot;</p>}
+          {draft.heard && <p className="text-xs italic text-stone-500">{t("newBag.heard", { text: draft.heard })}</p>}
           {!!draft.missing?.length && (
-            <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-800">Ye samajh nahi aaya, haath se bharo: {draft.missing.join(", ")}</p>
+            <Alert tone="amber">{t("newBag.missing", { fields: draft.missing.map((f) => t(FIELD_KEYS[f] || f)).join(", ") })}</Alert>
           )}
-          <div>
-            <label className="label">Naam</label>
-            <input className="input" value={draft.title} onChange={(e) => set("title", e.target.value)} />
-          </div>
+          <Field label={t("newBag.name")} htmlFor="title">
+            <Input id="title" value={draft.title} onChange={(e) => set("title", e.target.value)} />
+          </Field>
           <div className="grid grid-cols-3 gap-2">
-            <div>
-              <label className="label">Kitne bag</label>
-              <input className="input" type="number" min={1} value={draft.qty_total} onChange={(e) => set("qty_total", e.target.value)} />
-            </div>
-            <div>
-              <label className="label">Value ₹</label>
-              <input className="input" type="number" min={1} value={draft.original_value ?? ""} onChange={(e) => set("original_value", e.target.value)} />
-            </div>
-            <div>
-              <label className="label">Min ₹</label>
-              <input className="input" type="number" min={1} value={draft.min_price ?? ""} onChange={(e) => set("min_price", e.target.value)} />
-            </div>
+            <Field label={t("newBag.qty")} htmlFor="qty">
+              <Input id="qty" type="number" min={1} value={draft.qty_total} onChange={(e) => set("qty_total", e.target.value)} data-testid="draft-qty" />
+            </Field>
+            <Field label={t("newBag.value")} htmlFor="value">
+              <Input id="value" type="number" min={1} value={draft.original_value ?? ""} onChange={(e) => set("original_value", e.target.value)} data-testid="draft-value" />
+            </Field>
+            <Field label={t("newBag.min")} htmlFor="min">
+              <Input id="min" type="number" min={1} value={draft.min_price ?? ""} onChange={(e) => set("min_price", e.target.value)} />
+            </Field>
           </div>
-          <div>
-            <label className="label">Khana</label>
+          <Field label={t("newBag.foodType")}>
             <div className="flex flex-wrap gap-2">
-              {Object.keys(FOOD_TYPES).map((k) => (
+              {FOOD_TYPE_KEYS.map((k) => (
                 <button
                   key={k}
+                  type="button"
+                  aria-pressed={draft.food_type === k}
                   onClick={() => set("food_type", k)}
-                  className={`chip flex items-center gap-1 ${draft.food_type === k ? "border-brand bg-brand-light" : "border-stone-300"}`}
+                  className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-sm font-medium ${
+                    draft.food_type === k ? "border-stone-900 bg-stone-900 text-white" : "border-stone-300 bg-white text-stone-700"
+                  }`}
                 >
-                  <FoodDot type={k} />
+                  <FoodIcon type={k} />
+                  {t(`food.${k}`)}
                 </button>
               ))}
             </div>
+          </Field>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <Field label={t("newBag.from")} htmlFor="from">
+              <Input id="from" type="time" value={hhmm(draft.pickup_start)} onChange={(e) => setTime("pickup_start", e.target.value)} />
+            </Field>
+            <Field label={t("newBag.to")} htmlFor="to">
+              <Input id="to" type="time" value={hhmm(draft.pickup_end)} onChange={(e) => setTime("pickup_end", e.target.value)} data-testid="draft-end" />
+            </Field>
+            <Field label={t("newBag.packed")} htmlFor="packed">
+              <Input id="packed" type="time" value={hhmm(draft.packed_at)} onChange={(e) => setTime("packed_at", e.target.value)} />
+            </Field>
           </div>
-          <div className="grid grid-cols-3 gap-2">
-            <div>
-              <label className="label">Pickup se</label>
-              <input className="input" type="time" value={toHHMM(draft.pickup_start)} onChange={(e) => setTime("pickup_start", e.target.value)} />
-            </div>
-            <div>
-              <label className="label">Pickup tak</label>
-              <input className="input" type="time" value={toHHMM(draft.pickup_end)} onChange={(e) => setTime("pickup_end", e.target.value)} />
-            </div>
-            <div>
-              <label className="label">Packed *</label>
-              <input className="input" type="time" value={toHHMM(draft.packed_at)} onChange={(e) => setTime("packed_at", e.target.value)} />
-            </div>
-          </div>
-          <p className="text-xs text-stone-500">
-            Price: {rupee(Number(draft.original_value) * 0.7)} → {rupee(Number(draft.original_value) * 0.5)} → {rupee(Math.max(Number(draft.min_price), Number(draft.original_value) * 0.3))} (30/50/70% off, min ke neeche nahi). Packed time zaroori hai: 12 ghante se purana khana sirf animal feed me jaata hai.
-          </p>
-          <button className="btn-primary w-full py-3 text-base" onClick={confirmLive} disabled={busy}>
-            {busy ? "Live ho raha hai…" : "✅ Confirm karke LIVE karo"}
-          </button>
-        </div>
+          {v > 0 && (
+            <p className="text-xs text-stone-500">
+              {t("newBag.priceLine", { a: rupee(Math.max(m, v * 0.7)), b: rupee(Math.max(m, v * 0.5)), c: rupee(Math.max(m, v * 0.3)) })}
+            </p>
+          )}
+          <p className="text-xs text-stone-500">{t("newBag.safetyLine")}</p>
+          <Button size="lg" className="w-full" icon={Check} onClick={goLive} loading={busy} data-testid="go-live">
+            {busy ? t("newBag.goingLive") : t("newBag.goLive")}
+          </Button>
+        </Card>
       )}
     </div>
   );

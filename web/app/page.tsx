@@ -1,35 +1,97 @@
 "use client";
-// Customer Home: Samosa Sensex + filters + map + nearby bags list
+// Customer home: hero + Try demo + Samosa Sensex + filters + map + nearby bags
+import { LocateFixed, RefreshCw, SearchX, ShoppingBag, Store } from "lucide-react";
 import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import BagCard from "@/components/BagCard";
-import { ErrorBox, Loading } from "@/components/bits";
+import { FoodIcon } from "@/components/FoodMark";
 import Ticker from "@/components/Ticker";
+import { Alert, Button, Card, DemoBadge, EmptyState, LoadingCards, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
+import { useSession } from "@/lib/auth";
+import { demoLogin } from "@/lib/demo";
+import { useErrorText, useI18n } from "@/lib/i18n";
 import type { Bag } from "@/lib/types";
 
-// Leaflet browser-only hai, isliye server pe render mat karo
+// Leaflet works only in the browser
 const BagMap = dynamic(() => import("@/components/BagMap"), {
   ssr: false,
-  loading: () => <div className="h-64 w-full animate-pulse rounded-2xl bg-stone-200 md:h-[420px]" />,
+  loading: () => <Skeleton className="h-72 w-full rounded-2xl md:h-[460px]" />,
 });
 
-const MEERUT = { lat: 28.9845, lng: 77.7064 };
-const FILTERS = [
-  { key: "all", label: "Sab" },
-  { key: "veg", label: "🟢 Veg" },
-  { key: "jain", label: "Jain" },
-  { key: "egg", label: "🥚 Egg" },
-  { key: "nonveg", label: "🍗 Non-veg" },
-];
+const MEERUT = { lat: 28.9845, lng: 77.7064 }; // default centre (Meerut)
+const FILTERS = ["all", "veg", "jain", "egg", "nonveg"] as const;
+
+function TryDemo() {
+  const { t } = useI18n();
+  const errText = useErrorText();
+  const router = useRouter();
+  const [busy, setBusy] = useState<"" | "shop" | "customer">("");
+  const [error, setError] = useState("");
+  const go = async (kind: "shop" | "customer") => {
+    setBusy(kind);
+    setError("");
+    try {
+      await demoLogin(kind);
+      router.push(kind === "shop" ? "/shop" : "/#bags");
+    } catch (e) {
+      setError(errText(e));
+    }
+    setBusy("");
+  };
+  return (
+    <Card className="flex flex-col gap-3" data-testid="try-demo">
+      <div>
+        <p className="font-semibold text-stone-900">{t("demo.title")}</p>
+        <p className="text-sm text-stone-500">{t("demo.subtitle")}</p>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <button
+          data-testid="demo-shop"
+          onClick={() => go("shop")}
+          disabled={!!busy}
+          className="flex items-center gap-3 rounded-xl border border-stone-200 p-3 text-left transition hover:border-brand hover:bg-green-50 disabled:opacity-60"
+        >
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-green-50 text-brand-dark">
+            <Store className="h-5 w-5" aria-hidden />
+          </span>
+          <span className="min-w-0">
+            <span className="block text-sm font-semibold text-stone-900">{busy === "shop" ? t("demo.signingIn") : t("demo.shop")}</span>
+            <span className="block text-xs text-stone-500">{t("demo.shopHint")}</span>
+          </span>
+        </button>
+        <button
+          data-testid="demo-customer"
+          onClick={() => go("customer")}
+          disabled={!!busy}
+          className="flex items-center gap-3 rounded-xl border border-stone-200 p-3 text-left transition hover:border-accent hover:bg-orange-50 disabled:opacity-60"
+        >
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-orange-50 text-orange-700">
+            <ShoppingBag className="h-5 w-5" aria-hidden />
+          </span>
+          <span className="min-w-0">
+            <span className="block text-sm font-semibold text-stone-900">{busy === "customer" ? t("demo.signingIn") : t("demo.customer")}</span>
+            <span className="block text-xs text-stone-500">{t("demo.customerHint")}</span>
+          </span>
+        </button>
+      </div>
+      {error && <Alert>{error}</Alert>}
+    </Card>
+  );
+}
 
 export default function Home() {
-  const [filter, setFilter] = useState("all");
+  const { t } = useI18n();
+  const errText = useErrorText();
+  const [session] = useSession();
+  const [filter, setFilter] = useState<(typeof FILTERS)[number]>("all");
   const [center, setCenter] = useState(MEERUT);
+  const [usingMyLocation, setUsingMyLocation] = useState(false);
   const [bags, setBags] = useState<Bag[] | null>(null);
   const [error, setError] = useState("");
   const [hoverId, setHoverId] = useState<number | null>(null);
-  const [locMsg, setLocMsg] = useState("");
+  const [notice, setNotice] = useState("");
   const [resetting, setResetting] = useState(false);
 
   const load = useCallback(async () => {
@@ -37,101 +99,118 @@ export default function Home() {
       const d = await api<{ bags: Bag[] }>(`/bags/nearby?lat=${center.lat}&lng=${center.lng}&food_type=${filter}`);
       setBags(d.bags);
       setError("");
-    } catch (e: any) {
-      setError(e.message);
+    } catch (e) {
+      setError(errText(e));
     }
-  }, [center, filter]);
+  }, [center, filter, errText]);
 
   useEffect(() => {
     load();
-    const t = setInterval(load, 30000); // price live girta hai, isliye refresh
-    return () => clearInterval(t);
+    const id = setInterval(load, 30000); // prices drop live, so refresh
+    return () => clearInterval(id);
   }, [load]);
 
   const myLocation = () => {
-    if (!navigator.geolocation) return setLocMsg("Is browser me location nahi hai");
-    setLocMsg("Location dhoondh rahe hain…");
+    if (!navigator.geolocation) return setNotice(t("home.locationUnsupported"));
+    setNotice(t("home.locating"));
     navigator.geolocation.getCurrentPosition(
       (p) => {
         setCenter({ lat: p.coords.latitude, lng: p.coords.longitude });
-        setLocMsg("Aapki location se 25 km ke andar ke bags");
+        setUsingMyLocation(true);
+        setNotice(t("home.locationOk"));
       },
-      () => setLocMsg("Location permission nahi mili, Meerut demo dikha rahe hain"),
+      () => setNotice(t("home.locationDenied")),
       { timeout: 8000 },
     );
   };
 
+  const showMeerut = () => {
+    setCenter(MEERUT);
+    setUsingMyLocation(false);
+    setNotice("");
+  };
+
   const resetDemo = async () => {
-    if (!confirm("Demo data reset karein? Saare demo bags abhi ke time se fresh ban jaayenge.")) return;
+    if (!confirm(t("home.resetConfirm"))) return;
     setResetting(true);
     try {
       await api("/demo/reset", { method: "POST" });
-      setCenter(MEERUT);
+      showMeerut();
       await load();
-    } catch (e: any) {
-      setError(e.message);
+      setNotice(t("home.resetDone"));
+    } catch (e) {
+      setError(errText(e));
     }
     setResetting(false);
   };
 
   return (
-    <div className="space-y-4">
-      <section className="rounded-3xl bg-gradient-to-br from-brand to-brand-dark p-5 text-white">
-        <p className="text-xs font-semibold uppercase tracking-widest text-green-100">Meerut · Demo</p>
-        <h1 className="mt-1 text-2xl font-extrabold leading-tight sm:text-3xl">
-          Aaj raat ka bacha khana,
-          <br />
-          <span className="text-orange-200">aadhe se bhi kam daam pe.</span>
-        </h1>
-        <p className="mt-2 text-sm text-green-50">
-          Bakery, mithai aur canteen ke &quot;Zaayo Bags&quot;. Jitni der, utna sasta. Jo na bike, wo NGO ko. Kuch bhi zaaya nahi.
-        </p>
+    <div className="space-y-6">
+      <section className={`grid gap-4 ${session ? "" : "lg:grid-cols-[1.4fr_1fr]"} lg:items-stretch`}>
+        <div className="flex flex-col justify-center rounded-3xl border border-stone-200 bg-white p-6 sm:p-8">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-semibold uppercase tracking-wider text-brand-dark">{t("home.eyebrow")}</span>
+            <DemoBadge />
+          </div>
+          <h1 className="mt-2 text-3xl font-bold leading-tight tracking-tight text-stone-900 sm:text-4xl">
+            {t("home.title")} <span className="text-brand">{t("home.titleAccent")}</span>
+          </h1>
+          <p className="mt-3 max-w-xl text-stone-600">{t("home.subtitle")}</p>
+        </div>
+        {!session && <TryDemo />}
       </section>
 
       <Ticker />
 
-      <div className="flex flex-wrap items-center gap-2">
-        {FILTERS.map((f) => (
-          <button
-            key={f.key}
-            onClick={() => setFilter(f.key)}
-            className={`chip ${filter === f.key ? "border-brand bg-brand text-white" : "border-stone-300 bg-white text-stone-700 hover:bg-stone-100"}`}
-          >
-            {f.label}
-          </button>
-        ))}
-        <button onClick={myLocation} className="chip ml-auto border-sky-300 bg-sky-50 text-sky-700 hover:bg-sky-100">
-          📍 Meri location
-        </button>
-      </div>
-      {locMsg && <p className="text-xs text-stone-500">{locMsg}</p>}
-
-      {error && <ErrorBox error={error} onRetry={load} />}
-
-      <div className="grid gap-4 md:grid-cols-[1fr_1.1fr]">
-        <div className="md:sticky md:top-28 md:self-start">
-          <BagMap bags={bags || []} center={center} activeId={hoverId} />
+      <section id="bags" className="scroll-mt-24 space-y-4">
+        <div className="flex flex-wrap items-center gap-2">
+          {FILTERS.map((f) => (
+            <button
+              key={f}
+              data-testid={`filter-${f}`}
+              onClick={() => setFilter(f)}
+              aria-pressed={filter === f}
+              className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium transition ${
+                filter === f ? "border-stone-900 bg-stone-900 text-white" : "border-stone-300 bg-white text-stone-700 hover:bg-stone-50"
+              }`}
+            >
+              {f !== "all" && <FoodIcon type={f} />}
+              {t(`food.${f}`)}
+            </button>
+          ))}
+          <Button variant="secondary" size="sm" icon={LocateFixed} onClick={myLocation} className="ml-auto !rounded-full" data-testid="my-location">
+            {t("home.myLocation")}
+          </Button>
         </div>
-        <div className="space-y-3">
-          {bags === null && !error && <Loading text="Paas ke bags dhoondh rahe hain…" />}
-          {bags?.length === 0 && (
-            <div className="card text-center text-sm text-stone-600">
-              Abhi is filter me koi bag nahi hai.
-              {(center.lat !== MEERUT.lat || center.lng !== MEERUT.lng) && (
-                <button className="btn-ghost mt-3 w-full" onClick={() => setCenter(MEERUT)}>
-                  Meerut demo dekho
-                </button>
-              )}
+        {notice && <p className="text-sm text-stone-500">{notice}</p>}
+        {error && <Alert onRetry={load}>{error}</Alert>}
+
+        <div className="grid gap-4 md:grid-cols-[1fr_1.1fr]">
+          <div className="md:sticky md:top-20 md:self-start">
+            <BagMap bags={bags || []} center={center} activeId={hoverId} />
+          </div>
+          <div className="space-y-3">
+            <div className="flex items-baseline justify-between gap-2">
+              <h2 className="text-lg font-semibold text-stone-900">{t("home.nearby")}</h2>
+              {bags && <span className="text-sm text-stone-500">{t("home.count", { n: bags.length })}</span>}
             </div>
-          )}
-          {bags?.map((b) => <BagCard key={b.id} bag={b} active={hoverId === b.id} onHover={setHoverId} />)}
+            <p className="-mt-2 text-xs text-stone-400">{usingMyLocation ? t("home.fromYou") : t("home.fromCentre")}</p>
+            {bags === null && !error && <LoadingCards />}
+            {bags?.length === 0 &&
+              (usingMyLocation ? (
+                <EmptyState icon={SearchX} title={t("home.emptyFar")} action={<Button variant="secondary" onClick={showMeerut}>{t("home.showMeerut")}</Button>} />
+              ) : (
+                <EmptyState icon={SearchX} title={t("home.empty")} />
+              ))}
+            {bags?.map((b) => <BagCard key={b.id} bag={b} active={hoverId === b.id} onHover={setHoverId} />)}
+          </div>
         </div>
-      </div>
+      </section>
 
-      <div className="pt-4 text-center">
-        <button onClick={resetDemo} disabled={resetting} className="text-xs font-semibold text-stone-400 underline hover:text-stone-600">
-          {resetting ? "Reset ho raha hai…" : "↻ Reset demo data"}
-        </button>
+      <div className="text-center">
+        <Button variant="ghost" size="sm" icon={RefreshCw} onClick={resetDemo} loading={resetting} data-testid="reset-demo">
+          {resetting ? t("home.resetting") : t("home.reset")}
+        </Button>
       </div>
     </div>
   );
