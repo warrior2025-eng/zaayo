@@ -32,13 +32,14 @@ def test_weighted_avg():
 def test_recommendation_math():
     r = recommend(make_df(), festival_tomorrow=False, target_date=TARGET)
     it = r["items"][0]
-    assert r["weekday"] == "Mangalvaar"
+    assert r["weekday"] == "Tuesday" and r["weekday_index"] == 1
     assert it["same_weekday_avg"] == 40.0
     assert it["recommend"] == 42  # ceil(40 * 1.05)
     assert it["avg_made_7d"] == 60.0
     assert it["reduce_by"] == 18
     assert it["monthly_saving"] == 18 * 15 * 30
-    assert "Pichhle 4 Mangalvaar avg 40 bike, aap 60 bana rahe ho → kal 42 banao" in it["reason"]
+    assert it["weeks_used"] == 4
+    assert "Last 4 Tuesdays: avg 40 sold, you make 60 → make 42 tomorrow" in it["reason"]
 
 
 def test_festival_factor_applied():
@@ -53,3 +54,15 @@ def test_festival_does_not_zero_monthly_saving():
     fest = recommend(make_df(festival_sold=60), festival_tomorrow=True, target_date=TARGET)["items"][0]
     assert fest["recommend"] > normal["recommend"]  # tyohaar pe kal zyada banao
     assert fest["monthly_saving"] == normal["monthly_saving"] > 0  # mahine ki bachat normal dino se
+
+
+def test_csv_errors_have_codes():
+    import pytest
+    from app.zaayo_sense import SenseError, load_csv
+
+    with pytest.raises(SenseError) as e:
+        load_csv("date,item\n2026-11-01,samosa\n")
+    assert e.value.code == "csv_missing_columns" and "made_qty" in e.value.params["columns"]
+    with pytest.raises(SenseError) as e:
+        recommend(load_csv("date,item,made_qty,sold_qty,unit_price\n"))
+    assert e.value.code == "csv_empty"

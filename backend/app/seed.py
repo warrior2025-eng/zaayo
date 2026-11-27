@@ -1,19 +1,23 @@
 """DEMO seed data. Sab kuch "Demo ..." naam se hai — ye asli traction NAHI hai.
 
 - DB khaali ho to startup pe apne aap chalta hai.
-- /demo/reset bhi isi ko call karta hai (bags abhi ke time ke hisaab se fresh ban jaate hain).
+- /demo/reset bhi isi ko call karta hai.
+- Pickup windows realistic hote hain: :00/:30 pe, 10 am - 11:30 pm (IST) ke beech.
+  Din me reset karo to bags "abhi" ke aas-paas (price drops live dikhte hain);
+  raat/subah reset karo to shaam 7 baje wale bags bante hain.
 """
 import csv
 import random
 import secrets
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, SQLModel, select
 
 from .db import BACKEND_DIR, engine
 from .models import NGO, Bag, Donation, Order, SalesHistory, Shop
-from .timeutil import ist_today, utcnow
+from .timeutil import ist_to_utc, ist_today, to_ist, utcnow
+from .donate import run_auto_donate
 from .trust import refresh_trust
 
 SAMPLE_CSV = BACKEND_DIR / "sample_data" / "sales_history_sample.csv"
@@ -23,7 +27,7 @@ DEMO_CUSTOMER_PHONE = "9000000002"
 
 SHOPS = [
     # phone, name, type, address, lat, lng, food_type, donate_route
-    ("9000000001", "Demo Sharma Bakery", "bakery", "Demo address, Abu Lane, Meerut", 28.9845, 77.7064, "egg", "ngo"),
+    ("9000000001", "Demo Sharma Bakery", "bakery", "Demo address, Abu Lane, Meerut", 28.9902, 77.7123, "egg", "ngo"),
     ("9000000011", "Demo Gupta Mithai Bhandar", "mithai", "Demo address, Begum Bridge, Meerut", 28.9930, 77.7020, "veg", "ngo"),
     ("9000000012", "Demo Chai Point Cafe", "cafe", "Demo address, Shastri Nagar, Meerut", 28.9790, 77.7150, "veg", "ngo"),
     ("9000000013", "Demo College Canteen", "canteen", "Demo address, Garh Road, Meerut", 28.9700, 77.7000, "nonveg", "ngo"),
@@ -39,19 +43,46 @@ NGOS = [
 ]
 
 # (shop_index, title, food_type, original, min_price, qty, start_offset_min, end_offset_min, packed_before_start_min)
-# Offsets "abhi" se minutes me: kuch bags 1 ghanta pehle shuru hue, kuch thodi der me shuru honge
+# Offsets demo_anchor() se minutes me (sab 30 ke multiple, taaki time 7:00 / 7:30 jaisa saaf dikhe)
 LIVE_BAGS = [
     (0, "Demo Mixed Bakery Bag", "veg", 200, 60, 5, -60, 120, 30),
-    (0, "Demo Bread & Egg Bun Bag", "egg", 150, 50, 4, -20, 160, 60),
-    (1, "Demo Mithai Box", "veg", 300, 120, 6, -90, 30, 30),
-    (1, "Demo Rasgulla Pack", "veg", 160, 50, 3, 30, 210, 60),
-    (2, "Demo Snacks Bag (Samosa, Kachori)", "veg", 120, 40, 8, -45, 75, 20),
+    (0, "Demo Bread & Egg Bun Bag", "egg", 150, 50, 4, -30, 150, 60),
+    (1, "Demo Mithai Box", "veg", 300, 120, 6, -120, 60, 30),
+    (1, "Demo Rasgulla Pack", "veg", 160, 50, 3, 30, 180, 60),
+    (2, "Demo Snacks Bag (Samosa, Kachori)", "veg", 120, 40, 8, -60, 90, 30),
     (3, "Demo Thali Bag", "veg", 140, 50, 10, -60, 60, 30),
-    (4, "Demo Jain Mithai Box", "jain", 250, 90, 5, -30, 150, 45),
-    (4, "Demo Jain Namkeen Bag", "jain", 120, 45, 6, -100, 20, 30),
-    (5, "Demo Paneer Sabzi + Roti Bag", "veg", 160, 55, 8, -10, 170, 30),
-    (5, "Demo Chicken Biryani Bag", "nonveg", 180, 60, 4, 15, 135, 40),
+    (4, "Demo Jain Mithai Box", "jain", 250, 90, 5, -30, 150, 60),
+    (4, "Demo Jain Namkeen Bag", "jain", 120, 45, 6, -90, 60, 30),
+    (5, "Demo Paneer Sabzi + Roti Bag", "veg", 160, 55, 8, 0, 180, 30),
+    (5, "Demo Chicken Biryani Bag", "nonveg", 180, 60, 4, 30, 180, 60),
 ]
+BUSINESS_START = time(10, 0)  # isse pehle demo bags nahi
+LAST_ANCHOR = time(20, 30)  # anchor + 180 min = 11:30 pm (sabse late pickup end)
+EVENING_ANCHOR = time(19, 0)
+
+
+def floor_30(dt: datetime) -> datetime:
+    """Neeche ke :00 / :30 pe round. IST = UTC+5:30, isliye UTC me round karna IST me bhi :00/:30 deta hai."""
+    return dt.replace(minute=0 if dt.minute < 30 else 30, second=0, microsecond=0)
+
+
+def previous_evening_window(now_utc: datetime) -> tuple[datetime, datetime, datetime]:
+    """Sabse recent 7-10 pm (IST) window jo khatam ho chuki ho; packed usi din subah 9 baje (UTC naive)."""
+    ist = to_ist(now_utc).replace(tzinfo=None)
+    day = ist.date() if ist.time() >= time(22, 0) else ist.date() - timedelta(days=1)
+    start = datetime.combine(day, time(19, 0))
+    return ist_to_utc(start), ist_to_utc(start + timedelta(hours=3)), ist_to_utc(datetime.combine(day, time(9, 0)))
+
+
+def demo_anchor(now_utc: datetime) -> datetime:
+    """Demo bags ka centre time (UTC naive).
+    10:00-20:30 IST: abhi (round karke) -> pickup chal raha hota hai, price drops live.
+    Baaki time (raat/subah): agla shaam 7:00 IST -> realistic evening window."""
+    ist = floor_30(to_ist(now_utc).replace(tzinfo=None))
+    if BUSINESS_START <= ist.time() <= LAST_ANCHOR:
+        return ist_to_utc(ist)
+    day = ist.date() if ist.time() < EVENING_ANCHOR else ist.date() + timedelta(days=1)
+    return ist_to_utc(datetime.combine(day, EVENING_ANCHOR))
 
 # Sales history ke 5 items: (naam, base demand per din, price ₹)
 ITEMS = [("samosa", 40, 15), ("paneer patty", 25, 30), ("rasgulla", 30, 20), ("bread loaf", 18, 40), ("pastry", 15, 50)]
@@ -97,9 +128,11 @@ def new_token() -> str:
 
 def seed_all(session: Session) -> None:
     now = utcnow()
+    now_r = floor_30(now)  # past orders/donations bhi saaf time pe
+    anchor = demo_anchor(now)
 
     def m(minutes: int):
-        return now + timedelta(minutes=minutes)
+        return anchor + timedelta(minutes=minutes)
 
     # 1) Shops
     shops = [Shop(phone=p, name=n, type=t, address=a, lat=la, lng=lo, fssai_no=f"DEMO-{1001 + i}",
@@ -111,16 +144,17 @@ def seed_all(session: Session) -> None:
     for s in shops:
         session.refresh(s)
 
-    # 3) 10 live bags, time abhi ke relative
+    # 3) 10 live bags, demo_anchor ke relative
     for si, title, ft, orig, mn, qty, so, eo, pb in LIVE_BAGS:
         session.add(Bag(shop_id=shops[si].id, title=title, food_type=ft, original_value=orig, min_price=mn,
                         qty_total=qty, qty_left=qty, pickup_start=m(so), pickup_end=m(eo), packed_at=m(so - pb)))
 
-    # 3b) Ek bag jiska pickup 10 min pehle khatam hua aur 13 ghante pehle pack hua
-    #     -> auto-donate loop ise 12-hour rule se ANIMAL FEED me bhejega
-    session.add(Bag(shop_id=shops[0].id, title="Demo Kal ki Bread Bag", food_type="veg", original_value=100,
-                    min_price=30, qty_total=3, qty_left=3, pickup_start=m(-180), pickup_end=m(-10),
-                    packed_at=m(-13 * 60)))
+    # 3b) Pichhli shaam (7-10 pm) ka unsold bag, subah 9 baje pack hua (12+ ghante purana)
+    #     -> reset ke turant baad auto-donate ise 12-hour rule se ANIMAL FEED (gaushala) bhejta hai
+    old_start, old_end, old_packed = previous_evening_window(now)
+    session.add(Bag(shop_id=shops[0].id, title="Demo Day-old Bread Bag", food_type="veg", original_value=100,
+                    min_price=30, qty_total=3, qty_left=3, pickup_start=old_start, pickup_end=old_end,
+                    packed_at=old_packed))
 
     # 4) Purane (past) bags + orders, taaki Trust Score aur dashboard khaali na ho
     # (shop_index, days_ago, title, original, [(rating, on_time) ya None, ...])  -> 6 rated orders
@@ -141,7 +175,7 @@ def seed_all(session: Session) -> None:
     ]
     customers = [DEMO_CUSTOMER_PHONE, "9000000003", "9000000004", "9000000005"]
     for si, days_ago, title, orig, ratings in past:
-        start = now - timedelta(days=days_ago, hours=2)
+        start = now_r - timedelta(days=days_ago, hours=2)
         bag = Bag(shop_id=shops[si].id, title=title, food_type="veg", original_value=orig,
                   min_price=int(orig * 0.35), qty_total=len(ratings), qty_left=0, pickup_start=start,
                   pickup_end=start + timedelta(hours=3), packed_at=start - timedelta(minutes=30),
@@ -162,7 +196,7 @@ def seed_all(session: Session) -> None:
         (0, 5, "animal_feed", "Demo Kamdhenu Gaushala", 2, 100),
         (1, 4, "ngo", "Demo Seva Sadan NGO", 2, 300),
     ]:
-        t = now - timedelta(days=days_ago)
+        t = now_r - timedelta(days=days_ago)
         bag = Bag(shop_id=shops[si].id, title="Demo Closing Bag", food_type="veg", original_value=orig,
                   min_price=int(orig * 0.35), qty_total=qty, qty_left=0, pickup_start=t - timedelta(hours=3),
                   pickup_end=t, packed_at=t - timedelta(hours=4), status="donated", created_at=t)
@@ -187,6 +221,8 @@ def seed_all(session: Session) -> None:
             pass  # read-only disk (jaise Vercel) pe skip
 
     refresh_trust(session)
+    # Jo bag pehle se expire hai (Day-old Bread) use turant donate karo, taaki wo kabhi "live" na dikhe
+    run_auto_donate(session, now)
 
 
 def seed_if_empty() -> bool:

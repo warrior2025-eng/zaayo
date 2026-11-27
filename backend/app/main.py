@@ -1,6 +1,7 @@
 """Zaayo backend — FastAPI. "Kuch bhi zaaya nahi."
 
-DEMO app: login = demo phone + OTP 1234, payment = mock UPI. Koi asli paisa nahi.
+DEMO app: login = demo phone + OTP 1234, payment = mock UPI (no real money).
+Errors carry a stable `code` (see errors.py) so the web app can translate them.
 Run:  uvicorn app.main:app --reload --port 8000
 """
 import asyncio
@@ -14,15 +15,17 @@ from datetime import datetime, timedelta
 import pandas as pd
 import qrcode
 import qrcode.image.svg
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse, Response
 from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
 from . import zaayo_sense
+from .zaayo_sense import SenseError
 from .db import IS_SQLITE, ON_VERCEL, create_db, engine, get_session
 from .donate import haversine_km, run_auto_donate
+from .errors import ApiError, fail
 from .gemini import gemini_enabled
 from .models import Bag, Donation, Order, SalesHistory, Shop
 from .pricing import price_info
@@ -141,7 +144,7 @@ def bag_dict(bag: Bag, shop: Shop, now: datetime, trust: dict | None = None, ori
     return d
 
 
-STATUS_LABELS = {"paid": "Paid (demo)", "picked": "Pick ho gaya", "refunded": "Refund initiated (demo)"}
+STATUS_LABELS = {"paid": "Paid (demo)", "picked": "Picked up", "refunded": "Refund initiated (demo)"}
 
 
 def order_dict(o: Order, bag: Bag | None = None, shop: Shop | None = None) -> dict:
@@ -161,13 +164,13 @@ def order_dict(o: Order, bag: Bag | None = None, shop: Shop | None = None) -> di
 def _shop_from_token(authorization: str, session: Session) -> Shop:
     token = authorization.replace("Bearer", "").strip()
     if not token.startswith("demo-shop-"):
-        raise HTTPException(401, "Shop login chahiye (demo: 9000000001 / OTP 1234)")
+        fail(401, "shop_login_required", "Shop login required (demo: 9000000001 / OTP 1234)")
     try:
         shop = session.get(Shop, int(token.removeprefix("demo-shop-")))
     except ValueError:
         shop = None
     if not shop:
-        raise HTTPException(401, "Shop nahi mili, dobara login karo")
+        fail(401, "shop_not_found", "Shop not found, please log in again")
     return shop
 
 
@@ -234,7 +237,7 @@ def ticker(session: Session = Depends(get_session)):
 def get_bag(bag_id: int, session: Session = Depends(get_session)):
     bag = session.get(Bag, bag_id)
     if not bag:
-        raise HTTPException(404, "Bag nahi mila")
+        fail(404, "bag_not_found", "Bag not found")
     shop = session.get(Shop, bag.shop_id)
     return bag_dict(bag, shop, utcnow(), trust_map(session).get(shop.id))
 
@@ -250,13 +253,13 @@ class LoginIn(BaseModel):
 def login(body: LoginIn, session: Session = Depends(get_session)):
     phone = "".join(ch for ch in body.phone if ch.isdigit())[-10:]
     if len(phone) != 10:
-        raise HTTPException(400, "10 digit ka phone number daalo")
+        fail(400, "phone_invalid", "Enter a 10-digit phone number")
     if body.otp.strip() != DEMO_OTP:
-        raise HTTPException(400, "Galat OTP (demo OTP: 1234)")
+        fail(400, "otp_wrong", "Wrong OTP (demo OTP: 1234)")
     if body.role == "shop":
         shop = session.exec(select(Shop).where(Shop.phone == phone)).first()
         if not shop:
-            raise HTTPException(404, "Ye number kisi demo shop ka nahi hai (try 9000000001)")
+            fail(404, "shop_phone_unknown", "This number does not belong to a demo shop (try 9000000001)")
         return {"role": "shop", "phone": phone, "token": f"demo-shop-{shop.id}", "shop_id": shop.id, "name": shop.name}
     return {"role": "customer", "phone": phone, "token": f"demo-customer-{phone}", "name": "Demo Customer"}
 
@@ -274,9 +277,9 @@ def create_order(body: OrderIn, session: Session = Depends(get_session)):
     now = utcnow()
     bag = session.get(Bag, body.bag_id)
     if not bag or bag.status != "live" or bag.pickup_end <= now:
-        raise HTTPException(400, "Ye bag ab available nahi hai")
+        fail(400, "bag_unavailable", "This bag is no longer available")
     if body.qty > bag.qty_left:
-        raise HTTPException(400, f"Sirf {bag.qty_left} bag bache hain")
+        fail(400, "qty_exceeds", f"Only {bag.qty_left} bags left", left=bag.qty_left)
     price = price_info(bag.original_value, bag.min_price, bag.pickup_start, bag.pickup_end, now)["current_price"]
     order = Order(bag_id=bag.id, customer_phone=body.customer_phone, qty=body.qty, amount=price * body.qty,
                   status="paid", qr_token=new_token(), created_at=now)
@@ -302,7 +305,7 @@ def list_orders(phone: str, session: Session = Depends(get_session)):
 def get_order(order_id: int, session: Session = Depends(get_session)):
     o = session.get(Order, order_id)
     if not o:
-        raise HTTPException(404, "Order nahi mila")
+        fail(404, "order_not_found", "Order not found")
     bag = session.get(Bag, o.bag_id)
     return order_dict(o, bag, session.get(Shop, bag.shop_id))
 
@@ -312,7 +315,7 @@ def order_qr(order_id: int, session: Session = Depends(get_session)):
     """Python 'qrcode' library se QR (SVG, isliye Pillow ki zaroorat nahi)."""
     o = session.get(Order, order_id)
     if not o:
-        raise HTTPException(404, "Order nahi mila")
+        fail(404, "order_not_found", "Order not found")
     img = qrcode.make(o.qr_token, image_factory=qrcode.image.svg.SvgPathImage, box_size=12)
     buf = io.BytesIO()
     img.save(buf)
@@ -329,9 +332,9 @@ class RateIn(BaseModel):
 def rate_order(order_id: int, body: RateIn, session: Session = Depends(get_session)):
     o = session.get(Order, order_id)
     if not o or o.customer_phone != body.customer_phone:
-        raise HTTPException(404, "Order nahi mila")
+        fail(404, "order_not_found", "Order not found")
     if o.status != "picked":
-        raise HTTPException(400, "Pickup ke baad hi rating de sakte ho")
+        fail(400, "rate_after_pickup", "You can rate only after pickup")
     o.rating, o.on_time = body.rating, body.on_time
     session.add(o)
     session.commit()
@@ -378,7 +381,7 @@ def shop_dashboard(shop: Shop = Depends(current_shop), session: Session = Depend
 
     return {
         "shop": shop_dict(shop, trust_map(session).get(shop.id)),
-        "period": "Pichhle 30 din",
+        "period_days": 30,
         "hisaab": {
             "wasted_before": wasted_before,
             "recovered": recovered,
@@ -412,17 +415,17 @@ def create_bag(body: BagIn, shop: Shop = Depends(current_shop), session: Session
         start, end, packed = (parse_client_time(body.pickup_start), parse_client_time(body.pickup_end),
                               parse_client_time(body.packed_at))
     except ValueError:
-        raise HTTPException(400, "Time format galat hai")
+        fail(400, "time_invalid", "Invalid time format")
     if body.food_type not in ("veg", "jain", "egg", "nonveg"):
-        raise HTTPException(400, "food_type galat hai")
+        fail(400, "food_type_invalid", "Invalid food type")
     if end <= start or end <= now:
-        raise HTTPException(400, "Pickup end time, start ke baad aur future me hona chahiye")
+        fail(400, "end_time_invalid", "Pickup end must be after the start and in the future")
     if body.min_price > body.original_value:
-        raise HTTPException(400, "Min price, original value se zyada nahi ho sakta")
+        fail(400, "min_gt_original", "Minimum price cannot be more than the bag value")
     if packed > now + timedelta(minutes=5):
-        raise HTTPException(400, "Packed time future me nahi ho sakta")
+        fail(400, "packed_future", "Packed time cannot be in the future")
     if now - packed > timedelta(hours=12):
-        raise HTTPException(400, "12 ghante se purana khana list nahi hoga, wo sirf animal feed me jaayega")
+        fail(400, "packed_stale", "Food packed more than 12 hours ago cannot be listed; it goes to animal feed only")
     bag = Bag(shop_id=shop.id, title=body.title.strip()[:80] or "Surprise Zaayo Bag", food_type=body.food_type,
               original_value=body.original_value, min_price=body.min_price, qty_total=body.qty_total,
               qty_left=body.qty_total, pickup_start=start, pickup_end=end, packed_at=packed, created_at=now)
@@ -436,9 +439,9 @@ def create_bag(body: BagIn, shop: Shop = Depends(current_shop), session: Session
 def cancel_bag(bag_id: int, shop: Shop = Depends(current_shop), session: Session = Depends(get_session)):
     bag = session.get(Bag, bag_id)
     if not bag or bag.shop_id != shop.id:
-        raise HTTPException(404, "Bag nahi mila")
+        fail(404, "bag_not_found", "Bag not found")
     if bag.status in ("donated", "cancelled"):
-        raise HTTPException(400, "Ye bag pehle hi band hai")
+        fail(400, "bag_closed", "This bag is already closed")
     bag.status, bag.qty_left = "cancelled", 0
     refunded = 0
     for o in session.exec(select(Order).where(Order.bag_id == bag.id).where(Order.status == "paid")).all():
@@ -448,7 +451,7 @@ def cancel_bag(bag_id: int, shop: Shop = Depends(current_shop), session: Session
     session.add(bag)
     session.commit()
     return {"ok": True, "refunded_orders": refunded,
-            "message": f"Bag cancel ho gaya. {refunded} order(s): Refund initiated (demo)"}
+            "message": f"Bag cancelled. {refunded} order(s): refund initiated (demo)"}
 
 
 class VerifyIn(BaseModel):
@@ -462,19 +465,19 @@ def verify_qr(body: VerifyIn, shop: Shop = Depends(current_shop), session: Sessi
         token = "ZY-" + token
     o = session.exec(select(Order).where(Order.qr_token == token)).first()
     if not o:
-        raise HTTPException(404, "QR token nahi mila")
+        fail(404, "qr_not_found", "QR code not found")
     bag = session.get(Bag, o.bag_id)
     if bag.shop_id != shop.id:
-        raise HTTPException(403, "Ye order aapki shop ka nahi hai")
+        fail(403, "qr_other_shop", "This order belongs to another shop")
     if o.status == "picked":
-        raise HTTPException(400, "Ye order pehle hi pick ho chuka hai")
+        fail(400, "qr_already_picked", "This order was already picked up")
     if o.status == "refunded":
-        raise HTTPException(400, "Ye order refund ho chuka hai")
+        fail(400, "qr_refunded", "This order was refunded")
     o.status, o.picked_at = "picked", utcnow()
     session.add(o)
     session.commit()
     session.refresh(o)
-    return {"ok": True, "message": f"Order #{o.id} pick ho gaya", "order": order_dict(o, bag)}
+    return {"ok": True, "message": f"Order #{o.id} picked up", "order": order_dict(o, bag)}
 
 
 # ---------------- Voice listing ----------------
@@ -485,7 +488,7 @@ class VoiceIn(BaseModel):
 @app.post("/voice/parse")
 def voice_parse(body: VoiceIn):
     if not body.text.strip():
-        raise HTTPException(400, "Kuch bolo ya likho")
+        fail(400, "voice_empty", "Say or type something first")
     return parse_voice(body.text, utcnow())
 
 
@@ -519,12 +522,12 @@ def zaayo_sense_predict(body: ZaayoSenseIn, authorization: str = Header(default=
             df = zaayo_sense.load_csv(body.csv_text)
             result = zaayo_sense.recommend(df, body.festival)
             result["source"] = "csv"
-    except HTTPException:
+    except ApiError:
         raise
-    except ValueError as e:
-        raise HTTPException(400, str(e))
+    except SenseError as e:
+        fail(400, e.code, str(e), **e.params)
     except Exception:
-        raise HTTPException(400, "CSV padh nahi paaye. Columns: date,item,made_qty,sold_qty,unit_price,is_festival")
+        fail(400, "csv_unreadable", "Could not read the CSV. Columns: date,item,made_qty,sold_qty,unit_price,is_festival")
     return result
 
 
@@ -532,13 +535,13 @@ def zaayo_sense_predict(body: ZaayoSenseIn, authorization: str = Header(default=
 def zaayo_sense_sample_csv():
     if SAMPLE_CSV.exists():
         return PlainTextResponse(SAMPLE_CSV.read_text(encoding="utf-8"), media_type="text/csv")
-    raise HTTPException(404, "Sample CSV nahi mili")
+    fail(404, "sample_csv_missing", "Sample CSV not found")
 
 
 # ---------------- Donations ----------------
 def _don_dict(d: Donation) -> dict:
     return {"id": d.id, "bag_id": d.bag_id, "shop_id": d.shop_id, "route": d.route,
-            "route_label": "NGO (insaan)" if d.route == "ngo" else "Animal feed (gaushala)",
+            "route_label": "NGO (people)" if d.route == "ngo" else "Animal feed (gaushala)",
             "ngo_name": d.ngo_name, "qty": d.qty, "value": d.value, "created_at": iso(d.created_at)}
 
 
@@ -550,7 +553,7 @@ def run_closing(shop: Shop = Depends(current_shop), session: Session = Depends(g
     created += run_auto_donate(session, now)  # baaki shops ke expired bags bhi
     mine = [d for d in created if d.shop_id == shop.id]
     return {"donated": len(mine), "donations": [_don_dict(d) for d in mine],
-            "message": f"{len(mine)} bag(s) donate ho gaye" if mine else "Koi unsold live bag nahi bacha"}
+            "message": f"{len(mine)} bag(s) donated" if mine else "No unsold live bags left"}
 
 
 @app.get("/shop/donations")
@@ -569,4 +572,4 @@ def shop_donations(shop: Shop = Depends(current_shop), session: Session = Depend
 @app.post("/demo/reset")
 def demo_reset():
     reset_demo()
-    return {"ok": True, "message": "Demo data fresh ho gaya (bags abhi ke time ke hisaab se)"}
+    return {"ok": True, "message": "Demo data reset with fresh bags"}
