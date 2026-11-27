@@ -111,7 +111,7 @@ export default function ZaayoSensePage() {
             </p>
             <p className="mt-1 text-4xl font-extrabold sm:text-5xl">Har mahine {rupee(res.total_monthly_saving)} bachao</p>
             <p className="mt-2 text-xs text-green-100">
-              Estimate: (roz kam banao) × price × 30 din · {res.source === "csv" ? "aapki CSV" : "DEMO sample data"} se
+              Estimate: normal din me roz kam banao × price × 30 din · {res.source === "csv" ? "aapki CSV" : "DEMO sample data"} se
             </p>
           </div>
 
@@ -126,8 +126,8 @@ export default function ZaayoSensePage() {
                   <YAxis tick={{ fontSize: 12, fill: "#57534e" }} tickLine={false} axisLine={false} />
                   <Tooltip cursor={{ fill: "#f5f5f4" }} contentStyle={{ borderRadius: 12, fontSize: 12 }} />
                   <Legend wrapperStyle={{ fontSize: 12 }} />
-                  <Bar dataKey="Abhi banate ho (7 din avg)" fill={MADE} radius={[4, 4, 0, 0]} maxBarSize={36} />
-                  <Bar dataKey="ZaayoSense: kal banao" fill={REC} radius={[4, 4, 0, 0]} maxBarSize={36} />
+                  <Bar dataKey="Abhi banate ho (7 din avg)" fill={MADE} radius={[4, 4, 0, 0]} maxBarSize={36} isAnimationActive={false} />
+                  <Bar dataKey="ZaayoSense: kal banao" fill={REC} radius={[4, 4, 0, 0]} maxBarSize={36} isAnimationActive={false} />
                 </BarChart>
               </ResponsiveContainer>
             </div>

@@ -46,3 +46,10 @@ def test_festival_factor_applied():
     it = r["items"][0]
     assert it["festival_factor"] > 1.0
     assert it["recommend"] == math.ceil(round(40 * it["festival_factor"] * 1.05, 6)) or it["recommend"] > 42
+
+
+def test_festival_does_not_zero_monthly_saving():
+    normal = recommend(make_df(festival_sold=60), festival_tomorrow=False, target_date=TARGET)["items"][0]
+    fest = recommend(make_df(festival_sold=60), festival_tomorrow=True, target_date=TARGET)["items"][0]
+    assert fest["recommend"] > normal["recommend"]  # tyohaar pe kal zyada banao
+    assert fest["monthly_saving"] == normal["monthly_saving"] > 0  # mahine ki bachat normal dino se

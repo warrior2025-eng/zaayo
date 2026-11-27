@@ -5,7 +5,7 @@ Har item ke liye:
                x festival factor (agar kal tyohaar hai)
   recommend  = ceil(predicted x 1.05)   # 5% safety buffer
   reduce_by  = pichhle 7 din ka avg made - recommend
-  saving/mo  = reduce_by x unit_price x 30
+  saving/mo  = (avg made - normal recommend) x unit_price x 30   # normal din ke hisaab se
 """
 import io
 import math
@@ -83,7 +83,9 @@ def recommend(df: pd.DataFrame, festival_tomorrow: bool = False, target_date: da
         avg_made = float(last7["made_qty"].mean()) if len(last7) else 0.0
         reduce_by = int(round(avg_made - rec))
         unit_price = int(g["unit_price"].iloc[-1])
-        monthly_saving = max(reduce_by, 0) * unit_price * 30
+        # Mahine ki bachat normal (bina tyohaar) dino se: tyohaar sirf kal ka number badhata hai
+        normal_rec = math.ceil(round(base * 1.05, 6))
+        monthly_saving = max(int(round(avg_made - normal_rec)), 0) * unit_price * 30
 
         n = len(sold_values)
         reason = (
