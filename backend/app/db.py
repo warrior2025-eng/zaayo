@@ -24,6 +24,9 @@ def get_database_url() -> str:
     # Kuch providers "postgres://" dete hain, SQLAlchemy ko "postgresql://" chahiye
     if url.startswith("postgres://"):
         url = "postgresql://" + url[len("postgres://"):]
+    # Naya SQLAlchemy default me psycopg (v3) dhoondhta hai; hum psycopg2-binary use karte hain
+    if url.startswith("postgresql://"):
+        url = "postgresql+psycopg2://" + url[len("postgresql://"):]
     return url
 
 
