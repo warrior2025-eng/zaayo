@@ -16,7 +16,8 @@ from sqlalchemy import delete, or_
 from sqlmodel import Session, select
 
 from .db import BACKEND_DIR, engine
-from .models import NGO, Bag, Donation, Order, SalesHistory, Shop
+from .models import NGO, Area, Bag, DeliveryJob, DeliverySlot, Donation, Order, SalesHistory, Shop
+from .pricing import price_info
 from .timeutil import ist_to_utc, ist_today, to_ist, utcnow
 from .donate import run_auto_donate
 from .trust import refresh_trust
@@ -35,6 +36,19 @@ SHOPS = [
     ("9000000014", "Demo Jain Sweets", "mithai", "Demo address, Sadar Bazaar, Meerut", 28.9890, 77.6950, "jain", "ngo"),
     ("9000000015", "Demo Annapurna Caterers", "caterer", "Demo address, Pallavpuram, Meerut", 28.9750, 77.6900, "nonveg", "animal_feed"),
 ]
+
+# Meerut areas (stable: created once, never deleted). Delivery is OFF everywhere by default (pickup-only pilot).
+AREAS = [
+    ("Abu Lane", 28.9902, 77.7123),
+    ("Begum Bridge", 28.9930, 77.7020),
+    ("Shastri Nagar", 28.9790, 77.7150),
+    ("Garh Road", 28.9700, 77.7000),  # university hostels: the demo delivery area
+    ("Sadar Bazaar", 28.9890, 77.6950),
+    ("Pallavpuram", 28.9750, 77.6900),
+]
+SHOP_AREAS = ["Abu Lane", "Begum Bridge", "Shastri Nagar", "Garh Road", "Sadar Bazaar", "Pallavpuram"]
+PUBLIC_SHOPS = {"9000000001", "9000000012"}  # Sharma Bakery + Chai Point Cafe show their name; others are Mystery Shops
+DEMO_DELIVERY_AREA = "Garh Road"
 
 NGOS = [
     ("Demo Meerut Food Bank", 28.9800, 77.7100, "ngo"),
@@ -135,9 +149,11 @@ def seed_all(session: Session) -> None:
     def m(minutes: int):
         return anchor + timedelta(minutes=minutes)
 
-    # 1) Shops
+    # 1) Areas + shops (most demo shops are anonymous "Mystery Shops", two are public)
+    areas = ensure_areas(session)
     shops = [Shop(phone=p, name=n, type=t, address=a, lat=la, lng=lo, fssai_no=f"DEMO-{1001 + i}",
-                  food_type=ft, donate_route=dr) for i, (p, n, t, a, la, lo, ft, dr) in enumerate(SHOPS)]
+                  food_type=ft, donate_route=dr, show_name=p in PUBLIC_SHOPS, area_id=areas[SHOP_AREAS[i]].id)
+             for i, (p, n, t, a, la, lo, ft, dr) in enumerate(SHOPS)]
     session.add_all(shops)
     # 2) NGOs + gaushala
     session.add_all([NGO(name=n, lat=la, lng=lo, type=t) for n, la, lo, t in NGOS])
@@ -250,17 +266,95 @@ def seed_if_empty() -> bool:
         return True
 
 
+def ensure_areas(session: Session) -> dict[str, Area]:
+    """Create the Meerut areas once (stable ids, so registered shops keep their area)."""
+    have = {a.name: a for a in session.exec(select(Area)).all()}
+    for name, lat, lng in AREAS:
+        if name not in have:
+            a = Area(name=name, lat=lat, lng=lng)
+            session.add(a)
+            have[name] = a
+    session.commit()
+    for a in have.values():
+        session.refresh(a)
+    return have
+
+
+def _next_slot_time(now_utc: datetime) -> datetime:
+    """9:30 pm IST tonight; if that cut-off (8:30 pm) is too close, about 2 hours from now on a :00/:30 mark."""
+    ist = to_ist(now_utc).replace(tzinfo=None)
+    target = datetime.combine(ist.date(), time(21, 30))
+    if target - timedelta(minutes=70) < ist:
+        target = floor_30(ist + timedelta(hours=2, minutes=30))
+    return ist_to_utc(target)
+
+
+def enable_demo_delivery(session: Session, enabled: bool) -> None:
+    """DEMO admin toggle for the hostel area. On: adds two batch slots (4 of 5 and 2 of 5 orders already joined)."""
+    from . import config
+    from .delivery import delivery_fee_for, money_breakdown
+    from .donate import haversine_km
+
+    area = ensure_areas(session)[DEMO_DELIVERY_AREA]
+    area.delivery_enabled = enabled
+    session.add(area)
+    session.commit()
+    if not enabled:
+        return
+    now = utcnow()
+    if session.exec(select(DeliverySlot).where(DeliverySlot.area_id == area.id).where(DeliverySlot.cutoff_at > now)
+                    .where(DeliverySlot.status != "failed")).first():
+        return  # slots already set up
+    shop = session.exec(select(Shop).where(Shop.area_id == area.id).where(Shop.phone.in_(DEMO_PHONES))).first()
+    bag = shop and session.exec(select(Bag).where(Bag.shop_id == shop.id).where(Bag.status == "live")
+                                .where(Bag.qty_left > 0).order_by(Bag.qty_left.desc())).first()
+    slot_at = _next_slot_time(now)
+    plan = [  # (name, address, lat, lng, minutes after first slot, prefilled orders, fallbacks)
+        ("Demo Boys Hostel, Block A", "Demo hostel gate, Garh Road, Meerut", 28.9668, 77.6985, 0, 4, ["pickup", "refund", "pickup", "pickup"]),
+        ("Demo Girls PG, Lane 3", "Demo PG reception, Garh Road, Meerut", 28.9722, 77.7041, 60, 2, ["refund", "pickup"]),
+    ]
+    customers = ["9000000003", "9000000004", "9000000005", "9000000006"]
+    for name, address, lat, lng, plus, prefill, fallbacks in plan:
+        at = slot_at + timedelta(minutes=plus)
+        slot = DeliverySlot(area_id=area.id, name=name, address=address, lat=lat, lng=lng, slot_at=at,
+                            cutoff_at=at - timedelta(minutes=config.SLOT_CUTOFF_MINUTES), min_orders=config.SLOT_MIN_ORDERS)
+        session.add(slot)
+        session.commit()
+        session.refresh(slot)
+        if not bag:
+            continue
+        price = price_info(bag.original_value, bag.min_price, bag.pickup_start, bag.pickup_end, now)["current_price"]
+        fee = delivery_fee_for(haversine_km(shop.lat, shop.lng, lat, lng))
+        for k in range(min(prefill, bag.qty_left)):
+            m = money_breakdown(price, fee)
+            session.add(Order(bag_id=bag.id, customer_phone=customers[k % len(customers)], qty=1, amount=m["total"],
+                              bag_amount=price, delivery_fee=fee, commission=m["commission"], fulfilment="delivery",
+                              delivery_address=f"{name}, room {101 + k}", slot_id=slot.id, slot_fallback=fallbacks[k],
+                              status="paid", qr_token=new_token(), created_at=now))
+            bag.qty_left -= 1
+        if bag.qty_left == 0:
+            bag.status = "sold_out"
+        session.add(bag)
+        session.commit()
+
+
 def delete_demo_data(session: Session) -> None:
     """Sirf DEMO data hatao (demo shop phones + "Demo ..." NGOs). Registered shops ka data safe rehta hai."""
     shop_ids = [s.id for s in session.exec(select(Shop).where(Shop.phone.in_(DEMO_PHONES))).all()]
     if shop_ids:
         demo_bags = select(Bag.id).where(Bag.shop_id.in_(shop_ids))
+        demo_orders = select(Order.id).where(Order.bag_id.in_(demo_bags))
+        session.execute(delete(DeliveryJob).where(DeliveryJob.order_id.in_(demo_orders)))
         session.execute(delete(Order).where(Order.bag_id.in_(demo_bags)))
         session.execute(delete(Donation).where(or_(Donation.shop_id.in_(shop_ids), Donation.bag_id.in_(demo_bags))))
         session.execute(delete(Bag).where(Bag.shop_id.in_(shop_ids)))
         session.execute(delete(SalesHistory).where(SalesHistory.shop_id.in_(shop_ids)))
         session.execute(delete(Shop).where(Shop.id.in_(shop_ids)))
     session.execute(delete(NGO).where(NGO.name.like("Demo %")))
+    session.execute(delete(DeliverySlot).where(DeliverySlot.name.like("Demo %")))
+    for a in session.exec(select(Area)).all():  # pilot default: pickup only
+        a.delivery_enabled = False
+        session.add(a)
     session.commit()
 
 

@@ -6,6 +6,7 @@ Run:  uvicorn app.main:app --reload --port 8000
 """
 import asyncio
 import io
+import math
 import os
 import threading
 import time
@@ -27,7 +28,10 @@ from .db import IS_SQLITE, ON_VERCEL, create_db, engine, get_session
 from .donate import haversine_km, run_auto_donate
 from .errors import ApiError, fail
 from .gemini import gemini_enabled
-from .models import Bag, Donation, Order, SalesHistory, Shop
+from . import config
+from .delivery import (advance_job, area_for_shop, delivery_fee_for, ensure_job, maybe_confirm_slot, money_breakdown,
+                       nearest_area, process_slots, slot_dict)
+from .models import Area, Bag, DeliveryJob, DeliverySlot, Donation, Order, SalesHistory, Shop
 from .pricing import price_info
 from .seed import SAMPLE_CSV, demo_shop, new_token, reset_demo, seed_if_empty
 from .timeutil import ist_today, iso, parse_client_time, to_ist, utcnow
@@ -41,6 +45,7 @@ MEERUT = (28.9845, 77.7064)
 # ---------------- Background auto-donate loop ----------------
 def _auto_donate_job() -> int:
     with Session(engine) as s:
+        process_slots(s)  # batch slots past their cut-off: confirm or fall back
         return len(run_auto_donate(s, utcnow()))
 
 
@@ -121,15 +126,38 @@ app.add_middleware(
 
 
 # ---------------- Helpers ----------------
-def shop_dict(shop: Shop, trust: dict | None = None) -> dict:
+def _areas(session: Session) -> dict[int, Area]:
+    return {a.id: a for a in session.exec(select(Area)).all()}
+
+
+def is_public(shop: Shop) -> bool:
+    return bool(shop.show_name)
+
+
+def shop_dict(shop: Shop, trust: dict | None = None, reveal: bool = True, area: Area | None = None) -> dict:
+    """reveal=False is used on every public endpoint. Mystery shops (show_name off) then lose name, address,
+    FSSAI number and exact coordinates; only an approximate point (rounded to ~1 km) is sent."""
     t = trust or {"score": shop.trust_score, "is_new": False, "ratings": 0}
-    return {"id": shop.id, "name": shop.name, "type": shop.type, "address": shop.address, "lat": shop.lat,
-            "lng": shop.lng, "fssai_no": shop.fssai_no, "food_type": shop.food_type,
-            "donate_route": shop.donate_route, "trust_score": t["score"], "trust_new": t["is_new"],
-            "ratings_count": t["ratings"]}
+    public = reveal or is_public(shop)
+    d = {"id": shop.id, "type": shop.type, "food_type": shop.food_type, "trust_score": t["score"],
+         "trust_new": t["is_new"], "ratings_count": t["ratings"], "area_name": area.name if area else None,
+         "fssai_verified": bool(shop.fssai_no) and shop.fssai_no != "Pending", "anonymous": not public,
+         "show_name": bool(shop.show_name)}
+    if public:
+        d.update(name=shop.name, address=shop.address, lat=shop.lat, lng=shop.lng, fssai_no=shop.fssai_no,
+                 donate_route=shop.donate_route, approx=False)
+    else:
+        d.update(name=None, address=None, lat=round(shop.lat, 2), lng=round(shop.lng, 2), fssai_no=None, approx=True)
+    return d
 
 
-def bag_dict(bag: Bag, shop: Shop, now: datetime, trust: dict | None = None, origin=None) -> dict:
+def public_distance(km: float, shop: Shop, reveal: bool) -> float:
+    """Mystery shops: distance rounded up to 0.5 km so it cannot pin down the exact spot."""
+    return round(km, 2) if (reveal or is_public(shop)) else max(0.5, math.ceil(km * 2) / 2)
+
+
+def bag_dict(bag: Bag, shop: Shop, now: datetime, trust: dict | None = None, origin=None, reveal: bool = True,
+             area: Area | None = None) -> dict:
     p = price_info(bag.original_value, bag.min_price, bag.pickup_start, bag.pickup_end, now)
     d = {
         "id": bag.id, "title": bag.title, "food_type": bag.food_type, "original_value": bag.original_value,
@@ -137,27 +165,42 @@ def bag_dict(bag: Bag, shop: Shop, now: datetime, trust: dict | None = None, ori
         "pickup_start": iso(bag.pickup_start), "pickup_end": iso(bag.pickup_end), "packed_at": iso(bag.packed_at),
         "current_price": p["current_price"], "discount_pct": p["discount_pct"], "effective_off": p["effective_off"],
         "window": p["window"], "at_min_price": p["at_min_price"], "next_drop_at": iso(p["next_drop_at"]),
-        "next_price": p["next_price"], "started": now >= bag.pickup_start, "shop": shop_dict(shop, trust),
+        "next_price": p["next_price"], "started": now >= bag.pickup_start,
+        "shop": shop_dict(shop, trust, reveal=reveal, area=area),
     }
     if origin:
-        d["distance_km"] = round(haversine_km(origin[0], origin[1], shop.lat, shop.lng), 2)
+        d["distance_km"] = public_distance(haversine_km(origin[0], origin[1], shop.lat, shop.lng), shop, reveal)
     return d
 
 
 STATUS_LABELS = {"paid": "Paid (demo)", "picked": "Picked up", "refunded": "Refund initiated (demo)"}
 
 
-def order_dict(o: Order, bag: Bag | None = None, shop: Shop | None = None) -> dict:
+def order_dict(o: Order, bag: Bag | None = None, shop: Shop | None = None, session: Session | None = None) -> dict:
+    """Only for the paying customer or the shop: the shop is revealed here (name, address, exact pin)."""
+    bag_amount = o.bag_amount if o.bag_amount is not None else o.amount - (o.delivery_fee or 0)
     d = {"id": o.id, "bag_id": o.bag_id, "customer_phone": o.customer_phone, "qty": o.qty, "amount": o.amount,
          "status": o.status, "status_label": STATUS_LABELS.get(o.status, o.status),
          "qr_token": o.qr_token, "rating": o.rating, "on_time": o.on_time,
-         "created_at": iso(o.created_at), "picked_at": iso(o.picked_at)}
+         "created_at": iso(o.created_at), "picked_at": iso(o.picked_at),
+         "fulfilment": o.fulfilment or "pickup", "bag_amount": bag_amount, "delivery_fee": o.delivery_fee or 0,
+         "commission": o.commission if o.commission is not None else money_breakdown(bag_amount, 0)["commission"],
+         "delivery_address": o.delivery_address, "slot_fallback": o.slot_fallback, "slot": None, "rider": None}
+    if session is not None:
+        if o.slot_id:
+            slot = session.get(DeliverySlot, o.slot_id)
+            d["slot"] = slot_dict(session, slot) if slot else None
+        job = session.exec(select(DeliveryJob).where(DeliveryJob.order_id == o.id)).first()
+        if job:
+            d["rider"] = {"provider": job.provider, "ref": job.external_ref, "name": job.rider_name,
+                          "phone": job.rider_phone, "status": job.status, "updated_at": iso(job.updated_at)}
     if bag:
         d["bag"] = {"id": bag.id, "title": bag.title, "food_type": bag.food_type,
                     "pickup_start": iso(bag.pickup_start), "pickup_end": iso(bag.pickup_end),
                     "packed_at": iso(bag.packed_at), "status": bag.status}
     if shop:
-        d["shop"] = {"id": shop.id, "name": shop.name, "address": shop.address, "fssai_no": shop.fssai_no}
+        d["shop"] = {"id": shop.id, "name": shop.name, "address": shop.address, "fssai_no": shop.fssai_no,
+                     "lat": shop.lat, "lng": shop.lng, "type": shop.type}
     return d
 
 
@@ -179,6 +222,30 @@ def _shop_from_token(authorization: str, session: Session) -> Shop:
     if not shop:
         fail(401, "shop_not_found", "Shop not found, please log in again")
     return shop
+
+
+def customer_phone_from(authorization: str) -> str:
+    """DEMO customer token = 'demo-customer-<phone>'. Real app: JWT after SMS OTP."""
+    token = authorization.replace("Bearer", "").strip()
+    phone = token.removeprefix("demo-customer-")
+    if not token.startswith("demo-customer-") or len(phone) != 10 or not phone.isdigit():
+        fail(401, "customer_login_required", "Please log in as a customer")
+    return phone
+
+
+def _order_for_viewer(order_id: int, authorization: str, session: Session) -> Order:
+    """The customer who paid, or the shop that owns the bag. Nobody else (the order reveals the shop)."""
+    o = session.get(Order, order_id)
+    if not o:
+        fail(404, "order_not_found", "Order not found")
+    token = authorization.replace("Bearer", "").strip()
+    if token.startswith("demo-shop-"):
+        shop = _shop_from_token(authorization, session)
+        if session.get(Bag, o.bag_id).shop_id == shop.id:
+            return o
+    elif token.startswith("demo-customer-") and customer_phone_from(authorization) == o.customer_phone:
+        return o
+    fail(404, "order_not_found", "Order not found")
 
 
 def current_shop(authorization: str = Header(default=""), session: Session = Depends(get_session)) -> Shop:
@@ -209,6 +276,7 @@ def bags_nearby(lat: float = MEERUT[0], lng: float = MEERUT[1], food_type: str =
                 radius_km: float = 25, session: Session = Depends(get_session)):
     now = utcnow()
     trust = trust_map(session)
+    areas = _areas(session)
     ft = food_type.lower()
     out = []
     nearest = None
@@ -218,12 +286,13 @@ def bags_nearby(lat: float = MEERUT[0], lng: float = MEERUT[1], food_type: str =
             continue
         if ft in ("jain", "egg", "nonveg") and bag.food_type != ft:
             continue
-        d = bag_dict(bag, shop, now, trust.get(shop.id), origin=(lat, lng))
+        d = bag_dict(bag, shop, now, trust.get(shop.id), origin=(lat, lng), reveal=False, area=areas.get(shop.area_id))
         if d["distance_km"] <= radius_km:
             out.append(d)
         elif nearest is None or d["distance_km"] < nearest["distance_km"]:
-            nearest = {"distance_km": d["distance_km"], "shop_name": shop.name, "lat": shop.lat, "lng": shop.lng,
-                       "bag_id": bag.id}
+            s_pub = d["shop"]
+            nearest = {"distance_km": d["distance_km"], "shop_name": s_pub["name"], "shop_type": shop.type,
+                       "area_name": s_pub["area_name"], "lat": s_pub["lat"], "lng": s_pub["lng"], "bag_id": bag.id}
     out.sort(key=lambda d: d["distance_km"])
     # Kuch na mile to sabse paas wala live bag batao (radius ke bahar), taaki user wahan ja sake
     return {"center": {"lat": lat, "lng": lng}, "radius_km": radius_km, "count": len(out), "bags": out,
@@ -236,7 +305,8 @@ def impact_stats(session: Session = Depends(get_session)):
     now = utcnow()
     rows = session.exec(select(Order, Bag).where(Order.bag_id == Bag.id).where(Order.status.in_(("paid", "picked")))).all()
     bags_sold = sum(o.qty for o, _ in rows)
-    customer_saved = sum(max(b.original_value * o.qty - o.amount, 0) for o, b in rows)
+    customer_saved = sum(max(b.original_value * o.qty - (o.bag_amount if o.bag_amount is not None else o.amount), 0)
+                         for o, b in rows)
     dons = session.exec(select(Donation)).all()
     bags_donated = sum(d.qty for d in dons)
     meals = bags_sold + bags_donated
@@ -260,17 +330,20 @@ def list_shops(lat: float = MEERUT[0], lng: float = MEERUT[1], radius_km: float 
     """Shops near a point with trust score, live bag count and cheapest live price."""
     now = utcnow()
     trust = trust_map(session)
+    areas = _areas(session)
     live: dict[int, list] = {}
     for bag, shop in _live_rows(session, now):
         p = price_info(bag.original_value, bag.min_price, bag.pickup_start, bag.pickup_end, now)
         live.setdefault(shop.id, []).append((p["current_price"], bag.id))
     out = []
     for shop in session.exec(select(Shop)).all():
-        dist = round(haversine_km(lat, lng, shop.lat, shop.lng), 2)
-        if dist > radius_km:
+        real = haversine_km(lat, lng, shop.lat, shop.lng)
+        if real > radius_km:
             continue
+        dist = public_distance(real, shop, reveal=False)
         prices = sorted(live.get(shop.id, []))  # (price, bag_id), cheapest first
-        out.append({**shop_dict(shop, trust.get(shop.id)), "distance_km": dist, "live_bags": len(prices),
+        out.append({**shop_dict(shop, trust.get(shop.id), reveal=False, area=areas.get(shop.area_id)),
+                    "distance_km": dist, "live_bags": len(prices),
                     "from_price": prices[0][0] if prices else None, "cheapest_bag_id": prices[0][1] if prices else None})
     out.sort(key=lambda x: (-x["live_bags"], x["distance_km"]))
     return {"count": len(out), "shops": out}
@@ -280,10 +353,14 @@ def list_shops(lat: float = MEERUT[0], lng: float = MEERUT[1], radius_km: float 
 def ticker(session: Session = Depends(get_session)):
     """Samosa Sensex: har live bag ka current % off aur trend."""
     now = utcnow()
+    areas = _areas(session)
     items = []
     for bag, shop in _live_rows(session, now):
         p = price_info(bag.original_value, bag.min_price, bag.pickup_start, bag.pickup_end, now)
-        items.append({"bag_id": bag.id, "item": bag.title.replace("Demo ", ""), "shop": shop.name.replace("Demo ", ""),
+        area = areas.get(shop.area_id)
+        items.append({"bag_id": bag.id, "item": bag.title.replace("Demo ", ""),
+                      "shop": shop.name.replace("Demo ", "") if is_public(shop) else None,  # mystery: no name
+                      "shop_type": shop.type, "area_name": area.name if area else None,
                       "off": p["effective_off"], "price": p["current_price"], "original": bag.original_value,
                       # up = pichhli window se discount badha (price gira)
                       "trend": "up" if p["window"] > 0 and now >= bag.pickup_start else "flat",
@@ -298,7 +375,32 @@ def get_bag(bag_id: int, session: Session = Depends(get_session)):
     if not bag:
         fail(404, "bag_not_found", "Bag not found")
     shop = session.get(Shop, bag.shop_id)
-    return bag_dict(bag, shop, utcnow(), trust_map(session).get(shop.id))
+    return bag_dict(bag, shop, utcnow(), trust_map(session).get(shop.id), reveal=False, area=area_for_shop(session, shop))
+
+
+@app.get("/bags/{bag_id}/fulfilment")
+def bag_fulfilment(bag_id: int, lat: float | None = None, lng: float | None = None, session: Session = Depends(get_session)):
+    """Pickup is always offered. Delivery only if the shop's area has delivery switched on."""
+    bag = session.get(Bag, bag_id)
+    if not bag:
+        fail(404, "bag_not_found", "Bag not found")
+    process_slots(session)
+    shop = session.get(Shop, bag.shop_id)
+    area = area_for_shop(session, shop)
+    if not area or not area.delivery_enabled:
+        return {"delivery_available": False}
+    if lat is not None and lng is not None:
+        dist = haversine_km(shop.lat, shop.lng, lat, lng)
+    else:  # no customer location yet: quote to the area centre
+        dist = haversine_km(shop.lat, shop.lng, area.lat, area.lng)
+    now = utcnow()
+    slots = session.exec(select(DeliverySlot).where(DeliverySlot.area_id == area.id)
+                         .where(DeliverySlot.status.in_(("open", "confirmed"))).where(DeliverySlot.cutoff_at > now)
+                         .order_by(DeliverySlot.slot_at)).all()
+    return {"delivery_available": True, "area_name": area.name, "distance_km": round(dist, 1),
+            "max_km": config.DELIVERY_MAX_KM, "in_range": dist <= config.DELIVERY_MAX_KM,
+            "fee": delivery_fee_for(dist), "base_fee": config.DELIVERY_BASE_FEE, "per_km": config.DELIVERY_PER_KM,
+            "slots": [slot_dict(session, s, shop) for s in slots]}
 
 
 # ---------------- Login (DEMO) ----------------
@@ -334,6 +436,7 @@ class RegisterShopIn(BaseModel):
     fssai_no: str = Field(default="", max_length=20)
     food_type: str = "veg"
     donate_route: str = "ngo"
+    show_name: bool = False  # Mystery Shop by default
 
 
 @app.post("/auth/register-shop")
@@ -352,7 +455,10 @@ def register_shop(body: RegisterShopIn, session: Session = Depends(get_session))
         fail(400, "food_type_invalid", "Invalid food type")
     shop = Shop(phone=phone, name=body.name.strip(), type=body.type, address=body.address.strip(), lat=body.lat,
                 lng=body.lng, fssai_no=body.fssai_no.strip() or "Pending", food_type=body.food_type,
-                donate_route=body.donate_route if body.donate_route in ("ngo", "animal_feed") else "ngo")
+                donate_route=body.donate_route if body.donate_route in ("ngo", "animal_feed") else "ngo",
+                show_name=body.show_name)
+    area = nearest_area(session, body.lat, body.lng)
+    shop.area_id = area.id if area else None
     session.add(shop)
     session.commit()
     session.refresh(shop)
@@ -364,6 +470,12 @@ class OrderIn(BaseModel):
     bag_id: int
     qty: int = Field(ge=1, le=10)
     customer_phone: str
+    fulfilment: str = "pickup"  # pickup (default, free) | delivery
+    address: str | None = None  # delivery address (or room / name for a hostel slot)
+    lat: float | None = None
+    lng: float | None = None
+    slot_id: int | None = None  # hostel / PG batch slot
+    slot_fallback: str = "pickup"  # if the slot does not fill: pickup | refund
 
 
 @app.post("/orders")
@@ -376,8 +488,39 @@ def create_order(body: OrderIn, session: Session = Depends(get_session)):
     if body.qty > bag.qty_left:
         fail(400, "qty_exceeds", f"Only {bag.qty_left} bags left", left=bag.qty_left)
     price = price_info(bag.original_value, bag.min_price, bag.pickup_start, bag.pickup_end, now)["current_price"]
-    order = Order(bag_id=bag.id, customer_phone=body.customer_phone, qty=body.qty, amount=price * body.qty,
-                  status="paid", qr_token=new_token(), created_at=now)
+    shop = session.get(Shop, bag.shop_id)
+    bag_amount = price * body.qty
+    fee, slot, address, drop = 0, None, None, None
+    if body.fulfilment == "delivery":
+        area = area_for_shop(session, shop)
+        if not area or not area.delivery_enabled:
+            fail(400, "delivery_unavailable", "Delivery is not available for this shop's area")
+        if body.slot_id:
+            process_slots(session, now)
+            slot = session.get(DeliverySlot, body.slot_id)
+            if not slot or slot.area_id != area.id or slot.status == "failed" or slot.cutoff_at <= now:
+                fail(400, "slot_closed", "This delivery slot is closed")
+            if body.slot_fallback not in ("pickup", "refund"):
+                fail(400, "slot_fallback_invalid", "Choose pickup or refund if the slot does not fill")
+            dist = haversine_km(shop.lat, shop.lng, slot.lat, slot.lng)
+            address = f"{slot.name}{', ' + body.address.strip()[:80] if body.address and body.address.strip() else ''}"
+            drop = (slot.lat, slot.lng)
+        else:
+            if not body.address or len(body.address.strip()) < 5:
+                fail(400, "address_required", "Enter a delivery address")
+            dlat, dlng = (body.lat, body.lng) if body.lat is not None and body.lng is not None else (area.lat, area.lng)
+            dist = haversine_km(shop.lat, shop.lng, dlat, dlng)
+            if dist > config.DELIVERY_MAX_KM:
+                fail(400, "delivery_too_far", f"Delivery is up to {config.DELIVERY_MAX_KM:g} km", km=config.DELIVERY_MAX_KM)
+            address, drop = body.address.strip()[:200], (dlat, dlng)
+        fee = delivery_fee_for(dist)  # paid fully by the customer
+    elif body.fulfilment != "pickup":
+        fail(400, "fulfilment_invalid", "Choose pickup or delivery")
+    money = money_breakdown(bag_amount, fee)  # commission is on the bag price only
+    order = Order(bag_id=bag.id, customer_phone=body.customer_phone, qty=body.qty, amount=money["total"],
+                  bag_amount=bag_amount, delivery_fee=fee, commission=money["commission"], fulfilment=body.fulfilment,
+                  delivery_address=address, slot_id=slot.id if slot else None,
+                  slot_fallback=body.slot_fallback if slot else None, status="paid", qr_token=new_token(), created_at=now)
     bag.qty_left -= body.qty
     if bag.qty_left == 0:
         bag.status = "sold_out"
@@ -385,24 +528,50 @@ def create_order(body: OrderIn, session: Session = Depends(get_session)):
     session.add(bag)
     session.commit()
     session.refresh(order)
+    if body.fulfilment == "delivery":
+        if slot:
+            maybe_confirm_slot(session, slot)  # 5th order confirms the slot and books riders for all
+            if slot.status == "confirmed":
+                ensure_job(session, order, shop, drop)
+        else:
+            ensure_job(session, order, shop, drop)  # partner rider assigned right away
+        session.commit()
     session.refresh(bag)
-    return order_dict(order, bag, session.get(Shop, bag.shop_id))
+    return order_dict(order, bag, shop, session)
 
 
 @app.get("/orders")
-def list_orders(phone: str, session: Session = Depends(get_session)):
+def list_orders(authorization: str = Header(default=""), session: Session = Depends(get_session)):
+    """The logged-in customer's orders (shop revealed: they paid)."""
+    phone = customer_phone_from(authorization)
+    process_slots(session)
     rows = session.exec(select(Order, Bag, Shop).where(Order.bag_id == Bag.id).where(Bag.shop_id == Shop.id)
                         .where(Order.customer_phone == phone).order_by(Order.created_at.desc())).all()
-    return {"orders": [order_dict(o, b, s) for o, b, s in rows]}
+    return {"orders": [order_dict(o, b, s, session) for o, b, s in rows]}
 
 
 @app.get("/orders/{order_id}")
-def get_order(order_id: int, session: Session = Depends(get_session)):
-    o = session.get(Order, order_id)
-    if not o:
-        fail(404, "order_not_found", "Order not found")
+def get_order(order_id: int, authorization: str = Header(default=""), session: Session = Depends(get_session)):
+    process_slots(session)
+    o = _order_for_viewer(order_id, authorization, session)
     bag = session.get(Bag, o.bag_id)
-    return order_dict(o, bag, session.get(Shop, bag.shop_id))
+    return order_dict(o, bag, session.get(Shop, bag.shop_id), session)
+
+
+@app.post("/orders/{order_id}/rider/next")
+def rider_next(order_id: int, authorization: str = Header(default=""), session: Session = Depends(get_session)):
+    """DEMO: move the simulated partner rider one step (Assigned -> Picked up -> Delivered)."""
+    o = _order_for_viewer(order_id, authorization, session)
+    job = session.exec(select(DeliveryJob).where(DeliveryJob.order_id == o.id)).first()
+    if not job:
+        fail(400, "no_rider", "No rider is assigned to this order yet")
+    advance_job(session, job)
+    if job.status in ("picked_up", "delivered") and o.status == "paid":
+        o.status, o.picked_at = "picked", utcnow()
+        session.add(o)
+    session.commit()
+    bag = session.get(Bag, o.bag_id)
+    return order_dict(o, bag, session.get(Shop, bag.shop_id), session)
 
 
 @app.get("/orders/{order_id}/qr.svg")
@@ -438,7 +607,7 @@ def cancel_order(order_id: int, body: CancelOrderIn, session: Session = Depends(
     session.add(bag)
     session.commit()
     session.refresh(o)
-    return order_dict(o, bag, session.get(Shop, bag.shop_id))
+    return order_dict(o, bag, session.get(Shop, bag.shop_id), session)
 
 
 class RateIn(BaseModel):
@@ -465,7 +634,20 @@ def rate_order(order_id: int, body: RateIn, session: Session = Depends(get_sessi
 # ---------------- Shop ----------------
 @app.get("/shop/me")
 def shop_me(shop: Shop = Depends(current_shop), session: Session = Depends(get_session)):
-    return shop_dict(shop, trust_map(session).get(shop.id))
+    return shop_dict(shop, trust_map(session).get(shop.id), area=area_for_shop(session, shop))
+
+
+class ShopSettingsIn(BaseModel):
+    show_name: bool
+
+
+@app.post("/shop/settings")
+def shop_settings(body: ShopSettingsIn, shop: Shop = Depends(current_shop), session: Session = Depends(get_session)):
+    """'Show my shop name publicly' (off = Mystery Shop: name revealed only after booking)."""
+    shop.show_name = body.show_name
+    session.add(shop)
+    session.commit()
+    return shop_dict(shop, trust_map(session).get(shop.id), area=area_for_shop(session, shop))
 
 
 @app.get("/shop/dashboard")
@@ -481,7 +663,7 @@ def shop_dashboard(shop: Shop = Depends(current_shop), session: Session = Depend
     order_rows = session.exec(select(Order, Bag).where(Order.bag_id == Bag.id).where(Bag.shop_id == shop.id)
                               .order_by(Order.created_at.desc())).all()
     good = [(o, b) for o, b in order_rows if o.created_at >= since and o.status in ("paid", "picked")]
-    recovered = sum(o.amount for o, _ in good)
+    recovered = sum((o.bag_amount if o.bag_amount is not None else o.amount) for o, _ in good)  # no delivery fees
     bags_sold = sum(o.qty for o, _ in good)
 
     dons = session.exec(select(Donation).where(Donation.shop_id == shop.id).where(Donation.created_at >= since)).all()
@@ -496,10 +678,11 @@ def shop_dashboard(shop: Shop = Depends(current_shop), session: Session = Depend
     bags = session.exec(select(Bag).where(Bag.shop_id == shop.id).order_by(Bag.pickup_start.desc())).all()
     today_bags = [bag_dict(b, shop, now) for b in bags
                   if b.status == "live" or to_ist(b.pickup_start).date() == today]
-    today_orders = [order_dict(o, b) for o, b in order_rows if to_ist(o.created_at).date() == today]
+    today_orders = [order_dict(o, b, session=session) for o, b in order_rows
+                    if to_ist(o.created_at).date() == today or (o.slot_id and o.status == "paid")]
 
     return {
-        "shop": shop_dict(shop, trust_map(session).get(shop.id)),
+        "shop": shop_dict(shop, trust_map(session).get(shop.id), area=area_for_shop(session, shop)),
         "period_days": 30,
         "hisaab": {
             "wasted_before": wasted_before,
@@ -594,9 +777,12 @@ def verify_qr(body: VerifyIn, shop: Shop = Depends(current_shop), session: Sessi
         fail(400, "qr_refunded", "This order was refunded")
     o.status, o.picked_at = "picked", utcnow()
     session.add(o)
+    job = session.exec(select(DeliveryJob).where(DeliveryJob.order_id == o.id)).first()
+    if job and job.status == "assigned":  # delivery: the partner rider collected it at the counter
+        advance_job(session, job)
     session.commit()
     session.refresh(o)
-    return {"ok": True, "message": f"Order #{o.id} picked up", "order": order_dict(o, bag)}
+    return {"ok": True, "message": f"Order #{o.id} picked up", "order": order_dict(o, bag, session=session)}
 
 
 # ---------------- Voice listing ----------------
@@ -767,6 +953,53 @@ def shop_donations(shop: Shop = Depends(current_shop), session: Session = Depend
         x["bag_title"] = bag_titles.get(d.bag_id, "")
         out.append(x)
     return {"donations": out, "total_value": sum(d.value for d in dons), "total_qty": sum(d.qty for d in dons)}
+
+
+# ---------------- Demo: delivery pilot ----------------
+class DeliveryToggleIn(BaseModel):
+    enabled: bool
+
+
+@app.get("/demo/delivery")
+def demo_delivery_state(session: Session = Depends(get_session)):
+    from .seed import DEMO_DELIVERY_AREA
+
+    process_slots(session)
+    area = session.exec(select(Area).where(Area.name == DEMO_DELIVERY_AREA)).first()
+    if not area:
+        return {"area": None, "slots": []}
+    slots = session.exec(select(DeliverySlot).where(DeliverySlot.area_id == area.id).order_by(DeliverySlot.slot_at)).all()
+    now = utcnow()
+    bag = session.exec(select(Bag).join(Shop, Bag.shop_id == Shop.id).where(Shop.area_id == area.id)
+                       .where(Bag.status == "live").where(Bag.qty_left > 0).where(Bag.pickup_end > now)
+                       .order_by(Bag.qty_left.desc())).first()
+    return {"area": {"id": area.id, "name": area.name, "delivery_enabled": area.delivery_enabled},
+            "slots": [slot_dict(session, s) for s in slots], "bag_id": bag.id if bag else None}
+
+
+@app.post("/demo/delivery")
+def demo_delivery_toggle(body: DeliveryToggleIn, session: Session = Depends(get_session)):
+    """DEMO admin toggle: delivery on/off for the hostel area. Turning it on adds batch slots (one at 4 of 5)."""
+    from .seed import enable_demo_delivery
+
+    enable_demo_delivery(session, body.enabled)
+    return demo_delivery_state(session)
+
+
+@app.post("/demo/slots/{slot_id}/cutoff")
+def demo_slot_cutoff(slot_id: int, session: Session = Depends(get_session)):
+    """DEMO: run the slot cut-off now (confirms if full, otherwise fails and applies each order's fallback)."""
+    slot = session.get(DeliverySlot, slot_id)
+    if not slot:
+        fail(404, "slot_not_found", "Slot not found")
+    now = utcnow()
+    if slot.status == "open":
+        slot.cutoff_at = now
+        session.add(slot)
+        session.commit()
+        process_slots(session, now)
+    session.refresh(slot)
+    return slot_dict(session, slot)
 
 
 # ---------------- Demo reset ----------------

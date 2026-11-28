@@ -43,10 +43,52 @@ engine = create_engine(
 )
 
 
+# Columns added after the first release. create_all() does not alter existing tables, so these are added with
+# ALTER TABLE ... ADD COLUMN (with defaults). Nothing is dropped or rewritten, so existing data is kept.
+NEW_COLUMNS = {
+    "shop": [("show_name", "BOOLEAN NOT NULL DEFAULT false"), ("area_id", "INTEGER")],
+    "orders": [
+        ("fulfilment", "VARCHAR NOT NULL DEFAULT 'pickup'"),
+        ("bag_amount", "INTEGER"),
+        ("delivery_fee", "INTEGER NOT NULL DEFAULT 0"),
+        ("commission", "INTEGER"),
+        ("delivery_address", "VARCHAR"),
+        ("slot_id", "INTEGER"),
+        ("slot_fallback", "VARCHAR"),
+    ],
+}
+
+
+def migrate() -> list[str]:
+    """Add missing columns (safe, additive). Returns the columns it added."""
+    from sqlalchemy import inspect, text
+
+    added = []
+    insp = inspect(engine)
+    for table, cols in NEW_COLUMNS.items():
+        if not insp.has_table(table):
+            continue
+        existing = {c["name"] for c in insp.get_columns(table)}
+        for name, ddl in cols:
+            if name in existing:
+                continue
+            try:
+                with engine.begin() as conn:
+                    conn.execute(text(f'ALTER TABLE "{table}" ADD COLUMN {name} {ddl}'))
+                added.append(f"{table}.{name}")
+            except Exception as e:  # another serverless instance added it first
+                if "exist" not in str(e).lower() and "duplicate" not in str(e).lower():
+                    raise
+    return added
+
+
 def create_db() -> None:
     from . import models  # noqa: F401  (tables register karne ke liye import)
 
-    SQLModel.metadata.create_all(engine)
+    SQLModel.metadata.create_all(engine)  # new tables (area, deliveryslot, deliveryjob)
+    added = migrate()  # new columns on old tables
+    if added:
+        print(f"[migrate] added columns: {', '.join(added)}")
 
 
 def get_session():

@@ -18,7 +18,8 @@ def test_far_away_returns_nearest_outside(client):
     d = client.get("/bags/nearby", params=DELHI).json()
     assert d["count"] == 0 and d["radius_km"] == 25
     n = d["nearest_outside"]
-    assert n and 50 < n["distance_km"] < 100 and n["shop_name"].startswith("Demo ")
+    assert n and 50 < n["distance_km"] < 100 and n["area_name"] and n["shop_type"]
+    assert n["shop_name"] is None or n["shop_name"].startswith("Demo ")  # mystery shops: no name
     near = client.get("/bags/nearby").json()
     assert near["count"] > 0 and near["nearest_outside"] is None
     wide = client.get("/bags/nearby", params={**DELHI, "radius_km": 100}).json()
