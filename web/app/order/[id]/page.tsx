@@ -1,12 +1,14 @@
 "use client";
 // After payment: the shop is revealed (name, address, pin, directions), the QR, money breakdown,
 // and for delivery the batch slot status and the partner rider steps.
-import { Bike, CheckCircle2, Copy, Navigation, SearchX, Store } from "lucide-react";
+import { BadgeCheck, Bike, CheckCircle2, Circle, Copy, MapPinned, Navigation, SearchX, ShieldCheck, Store } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useParams } from "next/navigation";
 import { QRCodeSVG } from "qrcode.react";
 import { useCallback, useEffect, useState } from "react";
 import { MoneyBreakdown, RiderTimeline, SlotProgress } from "@/components/Delivery";
+import TrustBadge from "@/components/TrustBadge";
+import { shopTitle } from "@/lib/shop";
 import { Alert, Badge, Button, ButtonLink, Card, EmptyState, LoadingCards, Skeleton } from "@/components/ui";
 import { ApiError, api } from "@/lib/api";
 import { fmtTime } from "@/lib/format";
@@ -73,6 +75,7 @@ export default function OrderPage() {
   const tone = order.status === "picked" ? "green" : order.status === "refunded" ? "red" : "amber";
   const slotFailed = order.slot?.status === "failed";
   const shop = order.shop;
+  const point = order.point;
 
   return (
     <div className="mx-auto max-w-sm space-y-4">
@@ -91,8 +94,16 @@ export default function OrderPage() {
         <h1 className="text-lg font-semibold text-stone-900">{order.bag?.title}</h1>
         <div className="mt-1 flex justify-center">
           <Badge tone={order.fulfilment === "delivery" ? "blue" : "neutral"}>
-            {order.fulfilment === "delivery" ? <Bike className="h-3 w-3" aria-hidden /> : <Store className="h-3 w-3" aria-hidden />}
-            <span data-testid="order-fulfilment">{t(order.fulfilment === "delivery" ? "fulfil.delivery" : "fulfil.pickup")}</span>
+            {order.fulfilment === "delivery" ? (
+              <Bike className="h-3 w-3" aria-hidden />
+            ) : order.handover === "point" ? (
+              <MapPinned className="h-3 w-3" aria-hidden />
+            ) : (
+              <Store className="h-3 w-3" aria-hidden />
+            )}
+            <span data-testid="order-fulfilment">
+              {t(order.fulfilment === "delivery" ? "fulfil.delivery" : order.handover === "point" ? "point.pickupAt" : "fulfil.pickup")}
+            </span>
           </Badge>
         </div>
 
@@ -106,13 +117,81 @@ export default function OrderPage() {
         <p className="text-xs text-stone-400">{copied ? t("common.copied") : t("common.tapToCopy")}</p>
         <div className="mt-3">
           <Badge tone={tone} className="!px-3 !py-1 !text-sm">
-            <span data-testid="order-status">{order.status === "paid" ? t("order.showQr") : t(`status.${order.status}`)}</span>
+            <span data-testid="order-status">
+              {order.status === "paid" ? (order.handover === "point" ? t("point.showQr") : t("order.showQr")) : t(`status.${order.status}`)}
+            </span>
           </Badge>
         </div>
       </Card>
 
-      {/* Shop revealed after payment */}
-      {shop && (
+      {/* Mystery Shop: collected at a neutral Zaayo Point, the shop stays private */}
+      {order.handover === "point" && point && (
+        <Card className="space-y-3" data-testid="point-card">
+          <div>
+            <p className="text-xs font-medium uppercase tracking-wide text-stone-500">{t("point.pickupAt")}</p>
+            <p className="text-lg font-semibold text-stone-900" data-testid="point-name">
+              {point.name}
+            </p>
+            <p className="text-sm text-stone-600">{point.address}</p>
+            <p className="text-xs text-stone-500">
+              {t("point.hours", { hours: point.hours })} · {t("order.pickup")}: {fmtTime(order.bag?.pickup_start)}–{fmtTime(order.bag?.pickup_end)}
+            </p>
+          </div>
+          <ol className="space-y-1.5 text-sm" data-testid="point-steps">
+            {[
+              { done: true, label: t("point.stepBooked") },
+              { done: !!order.dropped_at || order.status === "picked", label: order.dropped_at || order.status === "picked" ? t("point.stepDropped") : t("point.stepWaiting") },
+              { done: order.status === "picked", label: t("point.stepCollected") },
+            ].map((s, i) => (
+              <li key={i} className={`flex items-center gap-2 ${s.done ? "text-stone-900" : "text-stone-400"}`}>
+                {s.done ? <CheckCircle2 className="h-4 w-4 text-brand" aria-hidden /> : <Circle className="h-4 w-4" aria-hidden />}
+                {s.label}
+              </li>
+            ))}
+          </ol>
+          <PinMap lat={point.lat} lng={point.lng} />
+          <a
+            href={`https://www.openstreetmap.org/directions?to=${point.lat}%2C${point.lng}`}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-stone-300 bg-white text-sm font-semibold text-stone-800 hover:bg-stone-50"
+          >
+            <Navigation className="h-4 w-4" aria-hidden />
+            {t("orderInfo.directions")}
+          </a>
+          <p className="flex gap-1.5 rounded-xl bg-stone-50 p-3 text-xs text-stone-600">
+            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-brand" aria-hidden />
+            {t("point.why")}
+          </p>
+        </Card>
+      )}
+
+      {/* Anonymous shop: code, category, area, trust; problems go through Zaayo */}
+      {shop?.anonymous && (
+        <Card className="space-y-2" data-testid="anon-shop">
+          <p className="text-xs font-medium uppercase tracking-wide text-stone-500">{t("point.from")}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold text-stone-900">{shopTitle(shop, t)}</span>
+            <Badge tone="neutral">
+              <span data-testid="shop-code">{t("point.shopCode", { code: shop.code })}</span>
+            </Badge>
+            {shop.area_name && <span className="text-sm text-stone-500">{shop.area_name}</span>}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <TrustBadge score={shop.trust_score} isNew={false} />
+            {shop.fssai_verified && (
+              <Badge tone="green">
+                <BadgeCheck className="h-3 w-3" aria-hidden />
+                {t("mystery.fssaiVerified")}
+              </Badge>
+            )}
+          </div>
+          <p className="text-xs text-stone-500">{t("point.support")}</p>
+        </Card>
+      )}
+
+      {/* Public shop (or no Zaayo Point near): collect at the shop counter */}
+      {shop && !shop.anonymous && shop.lat != null && shop.lng != null && (
         <Card className="space-y-3" data-testid="shop-reveal">
           <div>
             <p className="text-xs font-medium uppercase tracking-wide text-stone-500">{t("orderInfo.yourShop")}</p>
@@ -120,7 +199,7 @@ export default function OrderPage() {
               {shop.name}
             </p>
             <p className="text-sm text-stone-600">{shop.address}</p>
-            <p className="text-xs text-stone-500">{t("bag.fssai", { no: shop.fssai_no })}</p>
+            <p className="text-xs text-stone-500">{t("bag.fssai", { no: shop.fssai_no ?? "" })}</p>
           </div>
           <PinMap lat={shop.lat} lng={shop.lng} />
           <a

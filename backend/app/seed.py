@@ -17,6 +17,7 @@ from sqlmodel import Session, select
 
 from .db import BACKEND_DIR, engine
 from .models import NGO, Area, Bag, DeliveryJob, DeliverySlot, Donation, Order, SalesHistory, Shop
+from .points import ensure_points, point_for_shop, uses_point
 from .pricing import price_info
 from .timeutil import ist_to_utc, ist_today, to_ist, utcnow
 from .donate import run_auto_donate
@@ -151,6 +152,7 @@ def seed_all(session: Session) -> None:
 
     # 1) Areas + shops (most demo shops are anonymous "Mystery Shops", two are public)
     areas = ensure_areas(session)
+    ensure_points(session)  # Zaayo Points: mystery shops hand pickups over here
     shops = [Shop(phone=p, name=n, type=t, address=a, lat=la, lng=lo, fssai_no=f"DEMO-{1001 + i}",
                   food_type=ft, donate_route=dr, show_name=p in PUBLIC_SHOPS, area_id=areas[SHOP_AREAS[i]].id)
              for i, (p, n, t, a, la, lo, ft, dr) in enumerate(SHOPS)]
@@ -200,6 +202,7 @@ def seed_all(session: Session) -> None:
         session.add(bag)
         session.commit()
         session.refresh(bag)
+        point = point_for_shop(session, shops[si]) if uses_point(shops[si]) else None
         for k, r in enumerate(ratings):
             # Demo customer gets the rated orders; unrated past orders go to other demo customers (clean "My orders")
             phone = DEMO_CUSTOMER_PHONE if r else customers[1 + k % (len(customers) - 1)]
@@ -207,6 +210,8 @@ def seed_all(session: Session) -> None:
                               amount=int(orig * 0.5), status="picked", qr_token=new_token(),
                               rating=r[0] if r else None, on_time=r[1] if r else None,
                               created_at=start + timedelta(minutes=20 + k * 10),
+                              point_id=point.id if point else None,
+                              dropped_at=start - timedelta(minutes=10) if point else None,
                               picked_at=start + timedelta(minutes=60 + k * 10)))
 
     # 5) Purane donations (dashboard ke liye)

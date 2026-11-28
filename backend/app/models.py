@@ -20,7 +20,8 @@ class Shop(SQLModel, table=True):
     food_type: str = "veg"  # veg | jain | egg | nonveg
     donate_route: str = "ngo"  # ngo | animal_feed
     trust_score: float = 80.0
-    # Mystery Shop: name/address hidden from customers until they pay (default). Shop can opt in to show it.
+    # Mystery Shop (default): name/address never shown to customers, not even after booking.
+    # Pickup happens at a Zaayo Point and delivery by a partner rider. The shop can opt in to show its name.
     show_name: bool = False
     area_id: Optional[int] = None  # Area this shop belongs to (for area name + delivery flag)
 
@@ -34,6 +35,21 @@ class Area(SQLModel, table=True):
     lng: float
     radius_km: float = 2.0
     delivery_enabled: bool = False
+
+
+class ZaayoPoint(SQLModel, table=True):
+    """Neutral handover spot (partner chai stall / chemist / hostel gate). Mystery shops drop their sealed bags here,
+    customers collect with their QR, so a customer never learns which shop the food came from.
+    Stable like areas: never deleted by a demo reset."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    area_id: int = Field(index=True)
+    phone: str = Field(index=True, unique=True)  # partner login (demo OTP 1234)
+    name: str
+    address: str
+    lat: float
+    lng: float
+    hours: str = "6 pm – 11:30 pm"
+    active: bool = True
 
 
 class DeliverySlot(SQLModel, table=True):
@@ -99,6 +115,9 @@ class Order(SQLModel, table=True):
     delivery_address: Optional[str] = None
     slot_id: Optional[int] = None
     slot_fallback: Optional[str] = None  # pickup | refund (if the batch slot does not fill)
+    # Mystery shop pickup: collected at a Zaayo Point, never at the shop (the shop stays private)
+    point_id: Optional[int] = None
+    dropped_at: Optional[NaiveDatetime] = None  # shop handed the sealed bag to the Zaayo Point
 
 
 class SalesHistory(SQLModel, table=True):

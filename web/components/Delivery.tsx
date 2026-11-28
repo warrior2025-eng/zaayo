@@ -99,7 +99,19 @@ export type Choice = {
 };
 
 /** Pickup / Delivery choice. Renders nothing extra when delivery is off for the area (pickup only). */
-export function FulfilmentPicker({ quote, choice, onChange, onLocate }: { quote: FulfilmentQuote | null; choice: Choice; onChange: (c: Choice) => void; onLocate: () => void }) {
+export function FulfilmentPicker({
+  quote,
+  choice,
+  onChange,
+  onLocate,
+  pickupHint,
+}: {
+  quote: FulfilmentQuote | null;
+  choice: Choice;
+  onChange: (c: Choice) => void;
+  onLocate: () => void;
+  pickupHint?: string; // Mystery Shop: "Collect at <Zaayo Point>"
+}) {
   const { t } = useI18n();
   if (!quote || !quote.delivery_available) return null;
   const set = (p: Partial<Choice>) => onChange({ ...choice, ...p });
@@ -127,7 +139,7 @@ export function FulfilmentPicker({ quote, choice, onChange, onLocate }: { quote:
     <div className="space-y-3" data-testid="fulfilment">
       <p className="text-sm font-medium text-stone-800">{t("fulfil.title")}</p>
       <div className="grid gap-2 sm:grid-cols-2">
-        {option(!delivery, () => set({ mode: "pickup" }), Store, t("fulfil.pickup"), t("fulfil.pickupHint"), t("fulfil.pickupFree"), "choose-pickup")}
+        {option(!delivery, () => set({ mode: "pickup" }), Store, t("fulfil.pickup"), pickupHint || t("fulfil.pickupHint"), t("fulfil.pickupFree"), "choose-pickup")}
         {option(delivery, () => set({ mode: openSlots.length ? "slot" : "direct" }), Bike, t("fulfil.delivery"), t("fulfil.deliveryHint"), `+${rupee(quote.fee)}`, "choose-delivery")}
       </div>
 

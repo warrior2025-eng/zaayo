@@ -16,6 +16,7 @@ export type ShopInfo = {
   anonymous: boolean;
   approx: boolean;
   show_name?: boolean;
+  code?: string; // anonymous shop code, e.g. Z-K7Q4
 };
 
 export type Bag = {
@@ -40,6 +41,35 @@ export type Bag = {
   started: boolean;
   distance_km?: number;
   shop: ShopInfo;
+  pickup_point?: ZaayoPoint | null; // Mystery Shop: collected here, never at the shop
+};
+
+/** Neutral partner handover spot. Mystery shops drop sealed bags here, so the customer never learns the shop. */
+export type ZaayoPoint = {
+  id: number;
+  name: string;
+  address: string;
+  lat: number;
+  lng: number;
+  hours: string;
+  area_name: string | null;
+  phone?: string; // only in the demo login list
+};
+
+/** Shop on an order: anonymous (name/address/location null) unless public or you are the shop. */
+export type OrderShop = {
+  id: number | null;
+  name: string | null;
+  address: string | null;
+  fssai_no: string | null;
+  lat: number | null;
+  lng: number | null;
+  type: string;
+  code: string;
+  area_name: string | null;
+  trust_score: number;
+  anonymous: boolean;
+  fssai_verified: boolean;
 };
 
 export type Slot = {
@@ -78,7 +108,10 @@ export type Order = {
   slot: Slot | null;
   rider: Rider | null;
   bag?: { id: number; title: string; food_type: string; pickup_start: string; pickup_end: string; packed_at: string; status: string };
-  shop?: { id: number; name: string; address: string; fssai_no: string; lat: number; lng: number; type: string };
+  shop?: OrderShop;
+  point: ZaayoPoint | null;
+  dropped_at: string | null;
+  handover: "shop" | "point" | "delivery";
 };
 
 export type TickerItem = {

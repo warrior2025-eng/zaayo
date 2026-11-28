@@ -69,7 +69,7 @@ export function TrustGrid() {
 
 export function Faq() {
   const { t } = useI18n();
-  const qs = [1, 2, 3, 4, 5].map((n) => ({ q: t(`home.faq${n}Q`), a: t(`home.faq${n}A`) }));
+  const qs = [1, 6, 2, 3, 4, 5].map((n) => ({ q: t(`home.faq${n}Q`), a: t(`home.faq${n}A`) }));
   return (
     <section className="space-y-4" data-testid="faq">
       <h2 className="text-xl font-semibold tracking-tight text-stone-900">{t("home.faqTitle")}</h2>

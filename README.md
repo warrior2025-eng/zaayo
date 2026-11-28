@@ -53,15 +53,27 @@ English (default), **Hinglish** and **Hindi**. Switch from the language menu in 
 - **Reset demo data** (home page and dashboard): re-creates only the DEMO shops/NGOs with fresh pickup windows
   (daytime: around now, so prices drop live; at night: this evening 7 pm onwards). **Registered shops are kept.**
 
-### Mystery Shop (shops are anonymous by default)
+### Mystery Shop + Zaayo Point (the shop stays private, even after booking)
 
-Before payment a listing shows only the category ("Mystery Bakery"), area + distance (rounded to 0.5 km), Trust Score,
-"FSSAI verified", veg/non-veg mark, packed time, price and pickup window, plus the label *"Mystery Shop. Name revealed
-after booking."* The map shows an approximate area circle, not the shop. **The API itself** leaves out the name,
-address, FSSAI number and exact coordinates for anonymous shops on every public endpoint (`/bags/nearby`,
-`/bags/{id}`, `/ticker`, `/shops`). After payment, `/orders/{id}` (only for that customer or the shop) reveals the
-name, address, exact pin and directions. Each shop has **"Show my shop name publicly"** on its dashboard (default off).
-In the demo, Demo Sharma Bakery and Demo Chai Point Cafe are public; the other four are Mystery Shops.
+If a customer collects at the shop, they learn which shop sells cheap surplus and tell everyone, which hurts the
+shop's full-price sales. So a Mystery Shop is **never** shown to the customer, before or after booking:
+
+- A listing shows only the category ("Mystery Bakery"), area + distance (rounded to 0.5 km), an anonymous **shop code**
+  (e.g. `Z-K7Q4`), Trust Score, "FSSAI verified", veg mark, packed time, price and pickup window. The map shows an
+  approximate area circle. **The API itself** leaves out the name, address, FSSAI number and exact coordinates on every
+  customer endpoint, including `/orders` and `/orders/{id}` after payment.
+- **Pickup happens at a Zaayo Point:** a neutral partner spot in the shop's area (a chai stall, chemist or kiosk;
+  `backend/app/points.py`). The shop drops a **sealed, plain Zaayo bag** there before the pickup window and taps
+  *Dropped at the point*. The customer shows the QR at the point and the partner hands the bag over on the
+  **Zaayo Point desk** (`/point`). The partner sees only the shop code, never the customer's QR code.
+- **Delivery** is by a partner rider, so the customer never sees the shop either way. A failed batch slot that falls
+  back to pickup goes to the Zaayo Point too.
+- Accountability stays: ratings feed the Trust Score, and problems go to Zaayo support with the shop code.
+- If no Zaayo Point is within 3 km of a mystery shop, pickup falls back to the shop counter and the shop is shown.
+- Each shop has **"Show my shop name publicly"** on its dashboard (default off). Public shops are collected at the shop.
+  In the demo, Demo Sharma Bakery and Demo Chai Point Cafe are public; the other four are Mystery Shops.
+- Before a real launch: check with a food-safety lawyer how FSSAI bill rules (licence number on the bill) apply when
+  the seller is hidden from the buyer. Zaayo keeps every shop's licence and can show it to an officer on request.
 
 ### Pickup or delivery
 
@@ -81,7 +93,7 @@ In the demo, Demo Sharma Bakery and Demo Chai Point Cafe are public; the other f
   two slots: *Demo Boys Hostel, Block A* at 4 of 5 orders and *Demo Girls PG, Lane 3* at 2 of 5, with a
   **Run cut-off now** button.
 - Database: new columns are added by a safe, additive migration on startup (`app/db.py`, `ALTER TABLE ... ADD
-  COLUMN` with defaults; nothing is dropped). New tables: `area`, `deliveryslot`, `deliveryjob`.
+  COLUMN` with defaults; nothing is dropped). New tables: `area`, `deliveryslot`, `deliveryjob`, `zaayopoint`; new order columns `point_id`, `dropped_at`.
 
 ## Demo logins (or just use **Try demo** on the home page)
 
@@ -89,13 +101,16 @@ In the demo, Demo Sharma Bakery and Demo Chai Point Cafe are public; the other f
 |---|---|---|
 | Shop (Demo Sharma Bakery) | `9000000001` | `1234` |
 | Customer | `9000000002` | `1234` |
+| Zaayo Point partner | `9100000001`–`9100000006` (one per area) | one click on `/point` |
 
 ## 2-minute judge demo
 
 1. **Home:** Samosa Sensex ticker, **Jain** filter, tap a map pin or an area circle (Mystery Shops).
-2. **Mystery Shop:** **Try demo → Demo customer.** Open a *Mystery* bag (no shop name) → **Book now** → mock UPI →
-   the order page reveals the shop name, address, map pin and directions. Open a Demo Sharma Bakery bag to show a
-   public shop with its name.
+2. **Mystery Shop:** **Try demo → Demo customer.** Open a *Mystery Sweets* bag in Begum Bridge (no shop name) →
+   **Book now** → mock UPI → the order page shows the **Zaayo Point** (name, map, directions, steps) and only the shop
+   code. Then log in as shop `9000000011` → **Dropped at the point**, and open **Zaayo Point partners** (footer) → pick
+   the Begum Bridge point → type the customer's QR code → **Hand over**. Open a Demo Sharma Bakery bag to show a public
+   shop with its name.
 3. **Log out → Try demo → Demo shop → Verify QR:** scan the QR with the camera (or paste the code) → *Picked up*.
    Show the **Show my shop name publicly** switch.
 4. **Delivery:** on the dashboard's **Delivery pilot** panel, **Turn delivery on** (Garh Road). Log in as the customer,

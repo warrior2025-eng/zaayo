@@ -31,7 +31,8 @@ from .gemini import gemini_enabled
 from . import config
 from .delivery import (advance_job, area_for_shop, delivery_fee_for, ensure_job, maybe_confirm_slot, money_breakdown,
                        nearest_area, process_slots, slot_dict)
-from .models import Area, Bag, DeliveryJob, DeliverySlot, Donation, Order, SalesHistory, Shop
+from .models import Area, Bag, DeliveryJob, DeliverySlot, Donation, Order, SalesHistory, Shop, ZaayoPoint
+from .points import assign_point, ensure_points, point_dict, point_for_shop, shop_code, uses_point
 from .pricing import price_info
 from .seed import SAMPLE_CSV, demo_shop, new_token, reset_demo, seed_if_empty
 from .timeutil import ist_today, iso, parse_client_time, to_ist, utcnow
@@ -76,6 +77,8 @@ def ensure_ready() -> None:
         if not _ready:
             create_db()
             seed_if_empty()
+            with Session(engine) as s:
+                ensure_points(s)  # stable partner points (also on databases seeded before they existed)
             _ready = True
 
 
@@ -155,7 +158,7 @@ def shop_dict(shop: Shop, trust: dict | None = None, reveal: bool = True, area: 
     d = {"id": shop.id, "type": shop.type, "food_type": shop.food_type, "trust_score": t["score"],
          "trust_new": t["is_new"], "ratings_count": t["ratings"], "area_name": area.name if area else None,
          "fssai_verified": bool(shop.fssai_no) and shop.fssai_no != "Pending", "anonymous": not public,
-         "show_name": bool(shop.show_name)}
+         "show_name": bool(shop.show_name), "code": shop_code(shop)}
     if public:
         d.update(name=shop.name, address=shop.address, lat=shop.lat, lng=shop.lng, fssai_no=shop.fssai_no,
                  donate_route=shop.donate_route, approx=False)
@@ -170,7 +173,7 @@ def public_distance(km: float, shop: Shop, reveal: bool) -> float:
 
 
 def bag_dict(bag: Bag, shop: Shop, now: datetime, trust: dict | None = None, origin=None, reveal: bool = True,
-             area: Area | None = None) -> dict:
+             area: Area | None = None, point: ZaayoPoint | None = None) -> dict:
     p = price_info(bag.original_value, bag.min_price, bag.pickup_start, bag.pickup_end, now)
     d = {
         "id": bag.id, "title": bag.title, "food_type": bag.food_type, "original_value": bag.original_value,
@@ -180,6 +183,7 @@ def bag_dict(bag: Bag, shop: Shop, now: datetime, trust: dict | None = None, ori
         "window": p["window"], "at_min_price": p["at_min_price"], "next_drop_at": iso(p["next_drop_at"]),
         "next_price": p["next_price"], "started": now >= bag.pickup_start,
         "shop": shop_dict(shop, trust, reveal=reveal, area=area),
+        "pickup_point": point_dict(point, area) if point else None,  # mystery shop: collect here, not at the shop
     }
     if origin:
         d["distance_km"] = public_distance(haversine_km(origin[0], origin[1], shop.lat, shop.lng), shop, reveal)
@@ -189,8 +193,11 @@ def bag_dict(bag: Bag, shop: Shop, now: datetime, trust: dict | None = None, ori
 STATUS_LABELS = {"paid": "Paid (demo)", "picked": "Picked up", "refunded": "Refund initiated (demo)"}
 
 
-def order_dict(o: Order, bag: Bag | None = None, shop: Shop | None = None, session: Session | None = None) -> dict:
-    """Only for the paying customer or the shop: the shop is revealed here (name, address, exact pin)."""
+def order_dict(o: Order, bag: Bag | None = None, shop: Shop | None = None, session: Session | None = None,
+               viewer: str = "customer") -> dict:
+    """viewer = customer | shop | point. A Mystery Shop is never revealed to the customer (or the point):
+    pickup is at a Zaayo Point, delivery by a partner rider. Only a public shop, or a mystery shop with no
+    Zaayo Point near (pickup at its counter), is shown to the customer."""
     bag_amount = o.bag_amount if o.bag_amount is not None else o.amount - (o.delivery_fee or 0)
     d = {"id": o.id, "bag_id": o.bag_id, "customer_phone": o.customer_phone, "qty": o.qty, "amount": o.amount,
          "status": o.status, "status_label": STATUS_LABELS.get(o.status, o.status),
@@ -198,8 +205,16 @@ def order_dict(o: Order, bag: Bag | None = None, shop: Shop | None = None, sessi
          "created_at": iso(o.created_at), "picked_at": iso(o.picked_at),
          "fulfilment": o.fulfilment or "pickup", "bag_amount": bag_amount, "delivery_fee": o.delivery_fee or 0,
          "commission": o.commission if o.commission is not None else money_breakdown(bag_amount, 0)["commission"],
-         "delivery_address": o.delivery_address, "slot_fallback": o.slot_fallback, "slot": None, "rider": None}
+         "delivery_address": o.delivery_address, "slot_fallback": o.slot_fallback, "slot": None, "rider": None,
+         "point": None, "dropped_at": iso(o.dropped_at),
+         "handover": "delivery" if o.fulfilment == "delivery" else ("point" if o.point_id else "shop")}
+    if viewer == "point":
+        d.pop("qr_token")  # the partner scans the customer's QR; it never gets the codes
+        d["customer_phone"] = "******" + o.customer_phone[-4:]
     if session is not None:
+        if o.point_id:
+            pt = session.get(ZaayoPoint, o.point_id)
+            d["point"] = point_dict(pt, session.get(Area, pt.area_id)) if pt else None
         if o.slot_id:
             slot = session.get(DeliverySlot, o.slot_id)
             d["slot"] = slot_dict(session, slot) if slot else None
@@ -212,8 +227,17 @@ def order_dict(o: Order, bag: Bag | None = None, shop: Shop | None = None, sessi
                     "pickup_start": iso(bag.pickup_start), "pickup_end": iso(bag.pickup_end),
                     "packed_at": iso(bag.packed_at), "status": bag.status}
     if shop:
-        d["shop"] = {"id": shop.id, "name": shop.name, "address": shop.address, "fssai_no": shop.fssai_no,
-                     "lat": shop.lat, "lng": shop.lng, "type": shop.type}
+        reveal = viewer == "shop" or not uses_point(shop) or (o.fulfilment == "pickup" and not o.point_id)
+        area = session.get(Area, shop.area_id) if (session is not None and shop.area_id) else None
+        base = {"type": shop.type, "code": shop_code(shop), "area_name": area.name if area else None,
+                "trust_score": shop.trust_score, "anonymous": not reveal,
+                "fssai_verified": bool(shop.fssai_no) and shop.fssai_no != "Pending"}
+        if reveal:
+            base.update(id=shop.id, name=shop.name, address=shop.address, fssai_no=shop.fssai_no,
+                        lat=shop.lat, lng=shop.lng)
+        else:
+            base.update(id=None, name=None, address=None, fssai_no=None, lat=None, lng=None)
+        d["shop"] = base
     return d
 
 
@@ -246,8 +270,8 @@ def customer_phone_from(authorization: str) -> str:
     return phone
 
 
-def _order_for_viewer(order_id: int, authorization: str, session: Session) -> Order:
-    """The customer who paid, or the shop that owns the bag. Nobody else (the order reveals the shop)."""
+def _order_for_viewer(order_id: int, authorization: str, session: Session) -> tuple[Order, str]:
+    """The customer who paid, the shop that owns the bag, or the Zaayo Point it is collected at. Nobody else."""
     o = session.get(Order, order_id)
     if not o:
         fail(404, "order_not_found", "Order not found")
@@ -255,10 +279,28 @@ def _order_for_viewer(order_id: int, authorization: str, session: Session) -> Or
     if token.startswith("demo-shop-"):
         shop = _shop_from_token(authorization, session)
         if session.get(Bag, o.bag_id).shop_id == shop.id:
-            return o
+            return o, "shop"
+    elif token.startswith("demo-point-"):
+        if o.point_id and _point_from_token(authorization, session).id == o.point_id:
+            return o, "point"
     elif token.startswith("demo-customer-") and customer_phone_from(authorization) == o.customer_phone:
-        return o
+        return o, "customer"
     fail(404, "order_not_found", "Order not found")
+
+
+def point_token(point: ZaayoPoint) -> str:
+    """DEMO token for a Zaayo Point partner (phone-based, survives a demo reset)."""
+    return f"demo-point-{point.phone}"
+
+
+def _point_from_token(authorization: str, session: Session) -> ZaayoPoint:
+    token = authorization.replace("Bearer", "").strip()
+    if not token.startswith("demo-point-"):
+        fail(401, "point_login_required", "Zaayo Point login required")
+    pt = session.exec(select(ZaayoPoint).where(ZaayoPoint.phone == token.removeprefix("demo-point-"))).first()
+    if not pt:
+        fail(401, "point_not_found", "Zaayo Point not found, please log in again")
+    return pt
 
 
 def current_shop(authorization: str = Header(default=""), session: Session = Depends(get_session)) -> Shop:
@@ -388,7 +430,9 @@ def get_bag(bag_id: int, session: Session = Depends(get_session)):
     if not bag:
         fail(404, "bag_not_found", "Bag not found")
     shop = session.get(Shop, bag.shop_id)
-    return bag_dict(bag, shop, utcnow(), trust_map(session).get(shop.id), reveal=False, area=area_for_shop(session, shop))
+    point = point_for_shop(session, shop) if uses_point(shop) else None
+    return bag_dict(bag, shop, utcnow(), trust_map(session).get(shop.id), reveal=False, area=area_for_shop(session, shop),
+                    point=point)
 
 
 @app.get("/bags/{bag_id}/fulfilment")
@@ -420,7 +464,7 @@ def bag_fulfilment(bag_id: int, lat: float | None = None, lng: float | None = No
 class LoginIn(BaseModel):
     phone: str
     otp: str
-    role: str = "customer"  # customer | shop
+    role: str = "customer"  # customer | shop | point
 
 
 @app.post("/auth/login")
@@ -435,6 +479,11 @@ def login(body: LoginIn, session: Session = Depends(get_session)):
         if not shop:
             fail(404, "shop_phone_unknown", "This number does not belong to a demo shop (try 9000000001)")
         return {"role": "shop", "phone": phone, "token": shop_token(shop), "shop_id": shop.id, "name": shop.name}
+    if body.role == "point":
+        pt = session.exec(select(ZaayoPoint).where(ZaayoPoint.phone == phone)).first()
+        if not pt:
+            fail(404, "point_phone_unknown", "This number does not belong to a Zaayo Point (try 9100000002)")
+        return {"role": "point", "phone": phone, "token": point_token(pt), "point_id": pt.id, "name": pt.name}
     return {"role": "customer", "phone": phone, "token": f"demo-customer-{phone}", "name": "Demo Customer"}
 
 
@@ -534,6 +583,7 @@ def create_order(body: OrderIn, session: Session = Depends(get_session)):
                   bag_amount=bag_amount, delivery_fee=fee, commission=money["commission"], fulfilment=body.fulfilment,
                   delivery_address=address, slot_id=slot.id if slot else None,
                   slot_fallback=body.slot_fallback if slot else None, status="paid", qr_token=new_token(), created_at=now)
+    assign_point(session, order, shop)  # mystery shop pickup: at a Zaayo Point, the shop stays private
     bag.qty_left -= body.qty
     if bag.qty_left == 0:
         bag.status = "sold_out"
@@ -566,15 +616,15 @@ def list_orders(authorization: str = Header(default=""), session: Session = Depe
 @app.get("/orders/{order_id}")
 def get_order(order_id: int, authorization: str = Header(default=""), session: Session = Depends(get_session)):
     process_slots(session)
-    o = _order_for_viewer(order_id, authorization, session)
+    o, viewer = _order_for_viewer(order_id, authorization, session)
     bag = session.get(Bag, o.bag_id)
-    return order_dict(o, bag, session.get(Shop, bag.shop_id), session)
+    return order_dict(o, bag, session.get(Shop, bag.shop_id), session, viewer=viewer)
 
 
 @app.post("/orders/{order_id}/rider/next")
 def rider_next(order_id: int, authorization: str = Header(default=""), session: Session = Depends(get_session)):
     """DEMO: move the simulated partner rider one step (Assigned -> Picked up -> Delivered)."""
-    o = _order_for_viewer(order_id, authorization, session)
+    o, viewer = _order_for_viewer(order_id, authorization, session)
     job = session.exec(select(DeliveryJob).where(DeliveryJob.order_id == o.id)).first()
     if not job:
         fail(400, "no_rider", "No rider is assigned to this order yet")
@@ -584,7 +634,7 @@ def rider_next(order_id: int, authorization: str = Header(default=""), session: 
         session.add(o)
     session.commit()
     bag = session.get(Bag, o.bag_id)
-    return order_dict(o, bag, session.get(Shop, bag.shop_id), session)
+    return order_dict(o, bag, session.get(Shop, bag.shop_id), session, viewer=viewer)
 
 
 @app.get("/orders/{order_id}/qr.svg")
@@ -660,7 +710,7 @@ class ShopSettingsIn(BaseModel):
 
 @app.post("/shop/settings")
 def shop_settings(body: ShopSettingsIn, shop: Shop = Depends(current_shop), session: Session = Depends(get_session)):
-    """'Show my shop name publicly' (off = Mystery Shop: name revealed only after booking)."""
+    """'Show my shop name publicly' (off = Mystery Shop: name never shown; pickups go via a Zaayo Point)."""
     shop.show_name = body.show_name
     session.add(shop)
     session.commit()
@@ -695,7 +745,7 @@ def shop_dashboard(shop: Shop = Depends(current_shop), session: Session = Depend
     bags = session.exec(select(Bag).where(Bag.shop_id == shop.id).order_by(Bag.pickup_start.desc())).all()
     today_bags = [bag_dict(b, shop, now) for b in bags
                   if b.status == "live" or to_ist(b.pickup_start).date() == today]
-    today_orders = [order_dict(o, b, session=session) for o, b in order_rows
+    today_orders = [order_dict(o, b, shop, session, viewer="shop") for o, b in order_rows
                     if to_ist(o.created_at).date() == today or (o.slot_id and o.status == "paid")]
 
     return {
@@ -792,6 +842,8 @@ def verify_qr(body: VerifyIn, shop: Shop = Depends(current_shop), session: Sessi
         fail(400, "qr_already_picked", "This order was already picked up")
     if o.status == "refunded":
         fail(400, "qr_refunded", "This order was refunded")
+    if o.point_id:
+        fail(400, "qr_at_point", "This order is collected at the Zaayo Point. Drop the sealed bag there.")
     o.status, o.picked_at = "picked", utcnow()
     session.add(o)
     job = session.exec(select(DeliveryJob).where(DeliveryJob.order_id == o.id)).first()
@@ -799,7 +851,87 @@ def verify_qr(body: VerifyIn, shop: Shop = Depends(current_shop), session: Sessi
         advance_job(session, job)
     session.commit()
     session.refresh(o)
-    return {"ok": True, "message": f"Order #{o.id} picked up", "order": order_dict(o, bag, session=session)}
+    return {"ok": True, "message": f"Order #{o.id} picked up", "order": order_dict(o, bag, shop, session, viewer="shop")}
+
+
+@app.post("/shop/orders/{order_id}/dropped")
+def shop_dropped(order_id: int, shop: Shop = Depends(current_shop), session: Session = Depends(get_session)):
+    """The shop handed the sealed bag to its Zaayo Point."""
+    o = session.get(Order, order_id)
+    if not o or session.get(Bag, o.bag_id).shop_id != shop.id:
+        fail(404, "order_not_found", "Order not found")
+    if not o.point_id or o.status != "paid":
+        fail(400, "not_point_order", "This order is not waiting for a Zaayo Point drop")
+    o.dropped_at = o.dropped_at or utcnow()
+    session.add(o)
+    session.commit()
+    return order_dict(o, session.get(Bag, o.bag_id), shop, session, viewer="shop")
+
+
+# ---------------- Zaayo Point (partner handover desk, DEMO) ----------------
+def current_point(authorization: str = Header(default=""), session: Session = Depends(get_session)) -> ZaayoPoint:
+    return _point_from_token(authorization, session)
+
+
+def _point_orders(session: Session, pt: ZaayoPoint) -> list[dict]:
+    today = ist_today(utcnow())
+    rows = session.exec(select(Order, Bag, Shop).where(Order.bag_id == Bag.id).where(Bag.shop_id == Shop.id)
+                        .where(Order.point_id == pt.id).order_by(Order.created_at.desc())).all()
+    keep = [(o, b, s) for o, b, s in rows
+            if o.status == "paid" or (o.picked_at and to_ist(o.picked_at).date() == today)]
+    return [order_dict(o, b, s, session, viewer="point") for o, b, s in keep]
+
+
+@app.get("/point/me")
+def point_me(pt: ZaayoPoint = Depends(current_point), session: Session = Depends(get_session)):
+    return {"point": point_dict(pt, session.get(Area, pt.area_id)), "orders": _point_orders(session, pt)}
+
+
+@app.post("/point/orders/{order_id}/received")
+def point_received(order_id: int, pt: ZaayoPoint = Depends(current_point), session: Session = Depends(get_session)):
+    """The partner got the sealed bag from the shop."""
+    o = session.get(Order, order_id)
+    if not o or o.point_id != pt.id:
+        fail(404, "order_not_found", "Order not found")
+    if o.status != "paid":
+        fail(400, "not_point_order", "This order is not waiting at this Zaayo Point")
+    o.dropped_at = o.dropped_at or utcnow()
+    session.add(o)
+    session.commit()
+    return {"ok": True}
+
+
+@app.post("/point/verify")
+def point_verify(body: VerifyIn, pt: ZaayoPoint = Depends(current_point), session: Session = Depends(get_session)):
+    """Customer shows the QR at the Zaayo Point -> hand over the sealed bag."""
+    token = body.token.strip().upper().replace(" ", "")
+    if token and not token.startswith("ZY-"):
+        token = "ZY-" + token
+    o = session.exec(select(Order).where(Order.qr_token == token)).first()
+    if not o:
+        fail(404, "qr_not_found", "QR code not found")
+    if o.point_id != pt.id:
+        fail(403, "qr_other_point", "This order is collected at another Zaayo Point")
+    if o.status == "picked":
+        fail(400, "qr_already_picked", "This order was already picked up")
+    if o.status == "refunded":
+        fail(400, "qr_refunded", "This order was refunded")
+    now = utcnow()
+    o.dropped_at = o.dropped_at or now  # the partner has the bag in hand
+    o.status, o.picked_at = "picked", now
+    session.add(o)
+    session.commit()
+    bag = session.get(Bag, o.bag_id)
+    return {"ok": True, "message": f"Order #{o.id} handed over",
+            "order": order_dict(o, bag, session.get(Shop, bag.shop_id), session, viewer="point")}
+
+
+@app.get("/demo/points")
+def demo_points(session: Session = Depends(get_session)):
+    """DEMO: the partner points and their login phones (fake numbers), for the one-click demo login."""
+    areas = _areas(session)
+    return {"points": [{**point_dict(p, areas.get(p.area_id)), "phone": p.phone}
+                       for p in session.exec(select(ZaayoPoint).order_by(ZaayoPoint.id)).all()]}
 
 
 # ---------------- Voice listing ----------------

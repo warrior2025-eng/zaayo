@@ -1,6 +1,6 @@
 "use client";
 // Shop dashboard: "Barbadi ka Hisaab" + today's bags & orders
-import { Bike, Cloud, EyeOff, HandHeart, IndianRupee, Moon, Plus, QrCode, RefreshCw, Store, Trash2, TrendingDown, Utensils, Wallet } from "lucide-react";
+import { Bike, Cloud, EyeOff, HandHeart, IndianRupee, MapPinned, Moon, Plus, QrCode, RefreshCw, Store, Trash2, TrendingDown, Utensils, Wallet } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import FoodMark from "@/components/FoodMark";
 import TrustBadge from "@/components/TrustBadge";
@@ -204,18 +204,52 @@ export default function ShopDashboard() {
                 </p>
                 <p className="flex flex-wrap items-center gap-1.5 text-xs" data-testid="shop-order-fulfil">
                   <Badge tone={o.fulfilment === "delivery" ? "blue" : "neutral"}>
-                    {o.fulfilment === "delivery" ? <Bike className="h-3 w-3" aria-hidden /> : <Store className="h-3 w-3" aria-hidden />}
-                    {t(o.fulfilment === "delivery" ? "fulfil.delivery" : "fulfil.pickup")}
+                    {o.fulfilment === "delivery" ? (
+                      <Bike className="h-3 w-3" aria-hidden />
+                    ) : o.handover === "point" ? (
+                      <MapPinned className="h-3 w-3" aria-hidden />
+                    ) : (
+                      <Store className="h-3 w-3" aria-hidden />
+                    )}
+                    {t(o.fulfilment === "delivery" ? "fulfil.delivery" : o.handover === "point" ? "point.pickupAt" : "fulfil.pickup")}
                   </Badge>
-                  {o.slot && <span className="text-stone-500">{t("shopPrivacy.slotLabel", { name: `${o.slot.name} Â· ${fmtTime(o.slot.slot_at)}` })}</span>}
+                  {o.slot && <span className="text-stone-500">{t("shopPrivacy.slotLabel", { name: `${o.slot.name} · ${fmtTime(o.slot.slot_at)}` })}</span>}
                 </p>
+                {o.handover === "point" && o.point && (
+                  <p className="text-xs text-stone-600" data-testid="shop-order-point">
+                    <span className="font-medium text-stone-800">{t("point.dropAt", { name: o.point.name })}</span>
+                    {o.status === "paid" && !o.dropped_at && o.bag && <span> · {t("point.dropBy", { time: fmtTime(o.bag.pickup_start) })}</span>}
+                  </p>
+                )}
                 <p className="flex items-center gap-1 text-xs text-stone-500">
                   <Wallet className="h-3.5 w-3.5" aria-hidden />
                   {t("shop.orderLine", { time: fmtTime(o.created_at), phone: `••••${o.customer_phone.slice(-4)}`, amount: rupee(o.amount) })}
                   <span className="whitespace-nowrap font-mono">· {o.qr_token}</span>
                 </p>
               </div>
-              <Badge tone={STATUS_TONE[o.status]}>{t(`status.${o.status}`)}</Badge>
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                {o.handover === "point" && o.status === "paid" &&
+                  (o.dropped_at ? (
+                    <Badge tone="green">{t("point.dropped")}</Badge>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon={MapPinned}
+                      loading={busy === `drop-${o.id}`}
+                      data-testid="mark-dropped"
+                      onClick={() =>
+                        act(`drop-${o.id}`, async () => {
+                          await api(`/shop/orders/${o.id}/dropped`, { method: "POST", auth: true });
+                          return t("point.stepDropped");
+                        })
+                      }
+                    >
+                      {t("point.markDropped")}
+                    </Button>
+                  ))}
+                <Badge tone={STATUS_TONE[o.status]}>{t(`status.${o.status}`)}</Badge>
+              </div>
             </Card>
           ))}
         </div>

@@ -8,6 +8,7 @@ import { api } from "@/lib/api";
 import { useSession } from "@/lib/auth";
 import { fmtDate, fmtTime, rupee } from "@/lib/format";
 import { useErrorText, useI18n } from "@/lib/i18n";
+import { shopTitle } from "@/lib/shop";
 import type { Order } from "@/lib/types";
 
 function Stars({ value }: { value: number }) {
@@ -118,7 +119,8 @@ export default function OrdersPage() {
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs text-stone-500">
-                #{o.id} · {fmtDate(o.created_at, locale)} {fmtTime(o.created_at)} · {o.shop?.name}
+                #{o.id} · {fmtDate(o.created_at, locale)} {fmtTime(o.created_at)}
+                {o.shop && ` · ${o.shop.anonymous ? `${shopTitle(o.shop, t)} (${o.shop.code})` : o.shop.name}`}
               </p>
               <p className="font-semibold text-stone-900">
                 {o.qty} × {o.bag?.title}
@@ -128,7 +130,10 @@ export default function OrdersPage() {
                 {o.delivery_fee > 0 && <span className="text-xs text-stone-500"> ({t("fulfil.deliveryFee")} {rupee(o.delivery_fee)})</span>}
               </p>
               <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-stone-500" data-testid="order-fulfil">
-                <Badge tone={o.fulfilment === "delivery" ? "blue" : "neutral"}>{t(o.fulfilment === "delivery" ? "fulfil.delivery" : "fulfil.pickup")}</Badge>
+                <Badge tone={o.fulfilment === "delivery" ? "blue" : "neutral"}>
+                  {t(o.fulfilment === "delivery" ? "fulfil.delivery" : o.handover === "point" ? "point.pickupAt" : "fulfil.pickup")}
+                </Badge>
+                {o.handover === "point" && o.point && <span data-testid="order-point">{o.point.name}</span>}
                 {o.slot && <span>{o.slot.name} · {o.slot.status === "open" ? t("fulfil.slotProgress", { joined: o.slot.joined, min: o.slot.min_orders }) : t(o.slot.status === "confirmed" ? "fulfil.slotConfirmed" : "fulfil.slotFailed")}</span>}
                 {o.rider && <span>· {t("orderInfo.riderTitle")}: {t(o.rider.status === "assigned" ? "orderInfo.riderAssigned" : o.rider.status === "picked_up" ? "orderInfo.riderPicked" : "orderInfo.riderDelivered")}</span>}
               </p>

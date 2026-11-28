@@ -43,6 +43,8 @@ export default function Navbar() {
           { href: "/shop/zaayo-sense", label: t("nav.sense") },
           { href: "/shop/donations", label: t("nav.donations") },
         ]
+      : session?.role === "point"
+      ? [{ href: "/point", label: t("nav.pointDesk") }]
       : [
           { href: "/", label: t("nav.bags") },
           { href: "/orders", label: t("nav.orders") },
@@ -53,7 +55,7 @@ export default function Navbar() {
   return (
     <header className="sticky top-0 z-[1000] border-b border-stone-200 bg-white/90 backdrop-blur">
       <div className="mx-auto flex h-14 max-w-6xl items-center gap-3 px-4">
-        <Link href={session?.role === "shop" ? "/shop" : "/"} aria-label="Zaayo" className="shrink-0">
+        <Link href={session?.role === "shop" ? "/shop" : session?.role === "point" ? "/point" : "/"} aria-label="Zaayo" className="shrink-0">
           <Logo />
         </Link>
         <nav className="ml-4 hidden items-center gap-1 lg:flex" aria-label={t("nav.menu")}>

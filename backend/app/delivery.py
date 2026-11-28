@@ -18,6 +18,7 @@ from sqlmodel import Session, select
 from . import config
 from .donate import haversine_km
 from .models import Area, Bag, DeliveryJob, DeliverySlot, Order, Shop
+from .points import assign_point
 from .timeutil import utcnow
 
 
@@ -157,6 +158,10 @@ def process_slots(session: Session, now: datetime | None = None) -> list[int]:
                 o.fulfilment = "pickup"
                 o.amount = (o.bag_amount if o.bag_amount is not None else o.amount - o.delivery_fee)
                 o.delivery_fee = 0
+                bag = session.get(Bag, o.bag_id)
+                shop = bag and session.get(Shop, bag.shop_id)
+                if shop:
+                    assign_point(session, o, shop)  # mystery shop: pickup at its Zaayo Point, not the shop
             session.add(o)
         failed.append(slot.id)
     session.commit()

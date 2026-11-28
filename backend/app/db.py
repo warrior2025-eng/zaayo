@@ -55,6 +55,8 @@ NEW_COLUMNS = {
         ("delivery_address", "VARCHAR"),
         ("slot_id", "INTEGER"),
         ("slot_fallback", "VARCHAR"),
+        ("point_id", "INTEGER"),
+        ("dropped_at", "TIMESTAMP"),
     ],
 }
 

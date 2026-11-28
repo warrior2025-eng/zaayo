@@ -3,10 +3,11 @@
 import { useEffect, useState } from "react";
 
 export type Session = {
-  role: "customer" | "shop";
+  role: "customer" | "shop" | "point";
   phone: string;
   token: string;
   shop_id?: number;
+  point_id?: number;
   name?: string;
 };
 

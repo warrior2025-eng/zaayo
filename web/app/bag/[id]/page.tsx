@@ -1,7 +1,7 @@
 "use client";
 // Bag detail -> qty -> pickup or delivery -> mock UPI (DEMO) -> order + QR.
 // Mystery Shops: only category, area, distance, trust, FSSAI-verified badge here; name/address after payment.
-import { BadgeCheck, ChevronLeft, Clock, EyeOff, Info, MapPin, Minus, Package, PackageX, Plus, ShoppingBag, Wallet } from "lucide-react";
+import { BadgeCheck, ChevronLeft, Clock, EyeOff, Info, MapPin, MapPinned, Minus, Package, PackageX, Plus, ShoppingBag, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -181,12 +181,22 @@ export default function BagPage() {
           <DemoBadge />
         </div>
         {shop.anonymous ? (
-          <div className="flex items-start gap-2 rounded-xl bg-stone-50 p-3 text-sm text-stone-600" data-testid="mystery-note">
-            <EyeOff className="mt-0.5 h-4 w-4 shrink-0 text-stone-400" aria-hidden />
-            <span>
-              <span className="font-medium text-stone-800">{t("mystery.label")}</span>{" "}
-              {shopArea(shop, t)} · {t("mystery.approx")}
-            </span>
+          <div className="space-y-2 rounded-xl bg-stone-50 p-3 text-sm text-stone-600" data-testid="mystery-note">
+            <p className="flex items-start gap-2">
+              <EyeOff className="mt-0.5 h-4 w-4 shrink-0 text-stone-400" aria-hidden />
+              <span>
+                <span className="font-medium text-stone-800">{t("mystery.label")}</span> {shopArea(shop, t)}
+                {shop.code && <span className="text-stone-400"> · {t("point.shopCode", { code: shop.code })}</span>}
+              </span>
+            </p>
+            {bag.pickup_point && (
+              <p className="flex items-start gap-2" data-testid="bag-point">
+                <MapPinned className="mt-0.5 h-4 w-4 shrink-0 text-brand" aria-hidden />
+                <span>
+                  <span className="font-medium text-stone-800">{t("point.pickupAt")}:</span> {bag.pickup_point.name}, {bag.pickup_point.address}
+                </span>
+              </p>
+            )}
           </div>
         ) : (
           <p className="flex items-start gap-1.5 text-sm text-stone-600">
@@ -243,7 +253,13 @@ export default function BagPage() {
               </div>
             </div>
 
-            <FulfilmentPicker quote={quote} choice={choice} onChange={setChoice} onLocate={locate} />
+            <FulfilmentPicker
+              quote={quote}
+              choice={choice}
+              onChange={setChoice}
+              onLocate={locate}
+              pickupHint={bag.pickup_point ? t("point.pickupHint", { name: bag.pickup_point.name }) : undefined}
+            />
 
             <div className="space-y-3 border-t border-stone-100 pt-4">
               <MoneyBreakdown bag={bagTotal} fee={fee} />

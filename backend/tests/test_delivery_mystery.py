@@ -123,15 +123,17 @@ def test_api_hides_name_and_exact_location_of_mystery_shops(client):
         assert not any(f"Demo address, {a}" in text for a in secret_addresses), path
 
 
-def test_shop_revealed_only_after_payment_to_that_customer(client):
+def test_mystery_shop_stays_hidden_after_payment_and_order_is_private(client):
     bag = next(b for b in client.get("/bags/nearby").json()["bags"] if b["shop"]["anonymous"])
     o = _order(client, bag_id=bag["id"]).json()
-    assert o["shop"]["name"].startswith("Demo ") and o["shop"]["address"] and o["shop"]["lat"]  # revealed after paying
+    assert o["shop"]["name"] is None and o["shop"]["address"] is None and o["shop"]["lat"] is None  # never revealed
+    assert o["handover"] == "point" and o["point"]["name"].startswith("Demo Zaayo Point")
     assert client.get(f"/orders/{o['id']}").status_code in (401, 404)  # no token
     assert client.get(f"/orders/{o['id']}", headers=OTHER).status_code == 404  # another customer
     mine = client.get(f"/orders/{o['id']}", headers=CUST).json()
-    assert mine["shop"]["name"] == o["shop"]["name"]
-    assert any(x["id"] == o["id"] for x in client.get("/orders", headers=CUST).json()["orders"])
+    assert mine["shop"]["name"] is None and mine["shop"]["code"] == o["shop"]["code"]
+    listed = next(x for x in client.get("/orders", headers=CUST).json()["orders"] if x["id"] == o["id"])
+    assert listed["shop"]["name"] is None
 
 
 def test_shop_can_turn_name_on(client):
@@ -158,7 +160,8 @@ def test_migration_adds_columns_without_losing_rows(tmp_path, monkeypatch):
     added = db.migrate()
     assert "shop.show_name" in added and "orders.fulfilment" in added and "orders.delivery_fee" in added
     cols = {c["name"] for c in inspect(old).get_columns("orders")}
-    assert {"fulfilment", "bag_amount", "delivery_fee", "commission", "slot_id", "slot_fallback"} <= cols
+    assert {"fulfilment", "bag_amount", "delivery_fee", "commission", "slot_id", "slot_fallback",
+            "point_id", "dropped_at"} <= cols
     with old.begin() as c:
         assert c.execute(text("SELECT name, show_name FROM shop")).one() == ("Old shop", 0)
         assert c.execute(text("SELECT amount, fulfilment, delivery_fee FROM orders")).one() == (120, "pickup", 0)
