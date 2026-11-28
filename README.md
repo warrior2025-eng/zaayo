@@ -9,8 +9,8 @@ A food-waste app for Indian bakeries, sweet shops, cafes and canteens (demo city
 
 | | URL |
 |---|---|
-| Web app | https://zaayo-web.vercel.app |
-| API | https://zaayo-api.vercel.app (`/health`, `/docs`) |
+| Web app | https://www.zaayo.food (old: https://zaayo-web.vercel.app) |
+| API | https://api.zaayo.food (`/health`, `/docs`) (old: https://zaayo-api.vercel.app) |
 | GitHub | https://github.com/warrior2025-eng/zaayo |
 
 ## What Zaayo does
@@ -143,10 +143,10 @@ so expired bags are auto-donated on requests (at most once a minute); the closin
 | Project | Variable | Value |
 |---|---|---|
 | `zaayo-api` | `DATABASE_URL` | Neon Postgres (set by the Storage integration) |
-| `zaayo-api` | `ALLOWED_ORIGINS` | `https://zaayo-web.vercel.app,http://localhost:3000` |
+| `zaayo-api` | `ALLOWED_ORIGINS` | optional extra origins; `https://www.zaayo.food`, `https://zaayo.food`, `https://zaayo-web.vercel.app` and `http://localhost:3000` are always allowed |
 | `zaayo-api` | `GEMINI_API_KEY` | optional (Gemini voice parsing) |
 | `zaayo-api` | `ZAAYO_COMMISSION_RATE`, `ZAAYO_DELIVERY_BASE_FEE`, `ZAAYO_DELIVERY_PER_KM`, `ZAAYO_DELIVERY_MAX_KM`, `ZAAYO_SLOT_MIN_ORDERS`, `ZAAYO_SLOT_CUTOFF_MINUTES` | optional business settings (defaults: 0.15, 20, 8, 8, 5, 60) |
-| `zaayo-web` | `NEXT_PUBLIC_API_URL` | `https://zaayo-api.vercel.app` |
+| `zaayo-web` | `NEXT_PUBLIC_API_URL` | `https://api.zaayo.food` |
 
 ## Stack
 

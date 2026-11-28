@@ -119,10 +119,19 @@ async def ready_middleware(request, call_next):
 
 
 # CORS sabse bahar wala middleware hai (baad me add hua), taaki error responses pe bhi headers lagein
-origins = [o.strip().rstrip("/") for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip()]
+# Zaayo ke apne domains hamesha allowed hain; ALLOWED_ORIGINS env se aur origins jud sakte hain.
+DEFAULT_ORIGINS = [
+    "https://www.zaayo.food",
+    "https://zaayo.food",
+    "https://zaayo-web.vercel.app",  # old Vercel URL, still works
+    "http://localhost:3000",
+]
+origins = list(dict.fromkeys(
+    DEFAULT_ORIGINS + [o.strip().rstrip("/") for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip()]
+))
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=origins or ["http://localhost:3000"],
+    allow_origins=origins,
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -261,7 +270,7 @@ def current_shop(authorization: str = Header(default=""), session: Session = Dep
 @app.get("/health")
 def health():
     return {"ok": True, "db": "sqlite" if IS_SQLITE else "postgres", "gemini": gemini_enabled(), "time": iso(utcnow()),
-            "cors_origins": origins or ["http://localhost:3000"]}  # public URLs hi hain, secret nahi
+            "cors_origins": origins}  # public URLs hi hain, secret nahi
 
 
 @app.get("/")
