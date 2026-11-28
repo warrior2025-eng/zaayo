@@ -1,6 +1,7 @@
 "use client";
 // DEMO login: phone + OTP 1234 (no SMS), or one-click demo accounts.
 import { ShoppingBag, Store } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Alert, Button, Card, DemoBadge, Field, Input, PageTitle } from "@/components/ui";
@@ -115,6 +116,13 @@ export default function LoginPage() {
           )}
         </form>
       </Card>
+      {role === "shop" && (
+        <p className="text-center text-sm">
+          <Link href="/shop/register" className="font-medium text-brand-dark underline underline-offset-2" data-testid="register-link">
+            {t("register.cta")}
+          </Link>
+        </p>
+      )}
 
       <Card className="space-y-3 !bg-stone-50">
         <div className="flex items-center gap-2">

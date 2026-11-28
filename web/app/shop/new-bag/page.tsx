@@ -28,9 +28,10 @@ const FIELD_KEYS: Record<string, string> = { qty: "newBag.fieldQty", price: "new
 
 export default function NewBagPage() {
   const session = useRequireShop();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const errText = useErrorText();
   const router = useRouter();
+  const [speech, setSpeech] = useState<"hi" | "en">(locale === "en" ? "en" : "hi"); // Hindi always available
   const [text, setText] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [listening, setListening] = useState(false);
@@ -77,7 +78,7 @@ export default function NewBagPage() {
     const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SR) return setMicOk(false);
     const rec = new SR();
-    rec.lang = "hi-IN"; // Hindi speech in every UI language
+    rec.lang = speech === "en" ? "en-IN" : "hi-IN"; // Hindi speech works in every UI language
     rec.interimResults = true;
     rec.maxAlternatives = 1;
     let finalText = "";
@@ -143,20 +144,36 @@ export default function NewBagPage() {
       <PageTitle title={t("newBag.title")} />
 
       <Card className="space-y-4">
-        <div>
-          <p className="font-semibold text-stone-900">{t("newBag.voiceTitle")}</p>
-          <p className="text-sm text-stone-500">{t("newBag.speakHint")}</p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="font-semibold text-stone-900">{t("newBag.voiceTitle")}</p>
+            <p className="text-sm text-stone-500">{speech === "en" ? t("newBag.speakHintEn") : t("newBag.speakHint")}</p>
+          </div>
+          <div className="flex rounded-xl border border-stone-300 bg-white p-0.5" role="radiogroup" aria-label={t("newBag.speechLang")}>
+            {(["hi", "en"] as const).map((l) => (
+              <button
+                key={l}
+                role="radio"
+                aria-checked={speech === l}
+                onClick={() => setSpeech(l)}
+                data-testid={`speech-${l}`}
+                className={`h-8 rounded-lg px-3 text-sm font-medium ${speech === l ? "bg-stone-900 text-white" : "text-stone-600"}`}
+              >
+                {t(l === "hi" ? "newBag.speechHi" : "newBag.speechEn")}
+              </button>
+            ))}
+          </div>
         </div>
         <button
           onClick={() => {
-            const ex = t("newBag.example");
+            const ex = speech === "en" ? t("newBag.exampleEn") : t("newBag.example");
             setText(ex);
             parse(ex);
           }}
           className="w-full rounded-xl border border-dashed border-stone-300 bg-stone-50 px-3 py-2.5 text-left text-sm font-medium text-stone-800 hover:bg-stone-100"
           data-testid="voice-example"
         >
-          “{t("newBag.example")}”
+          “{speech === "en" ? t("newBag.exampleEn") : t("newBag.example")}”
         </button>
         <div className="flex flex-col items-center gap-2 py-2">
           <button

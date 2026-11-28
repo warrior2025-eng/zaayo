@@ -1,6 +1,6 @@
 "use client";
 // Customer orders + rating after pickup (Trust Score comes from these ratings)
-import { QrCode, ReceiptText, Star } from "lucide-react";
+import { QrCode, ReceiptText, Star, XCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Alert, Badge, Button, ButtonLink, Card, EmptyState, LoadingCards, PageTitle } from "@/components/ui";
@@ -66,6 +66,8 @@ export default function OrdersPage() {
   const router = useRouter();
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [error, setError] = useState("");
+  const [msg, setMsg] = useState("");
+  const [busyId, setBusyId] = useState<number | null>(null);
 
   useEffect(() => {
     if (ready && session?.role !== "customer") router.replace("/login?role=customer&next=/orders");
@@ -80,7 +82,23 @@ export default function OrdersPage() {
 
   useEffect(() => {
     load();
+    const iv = setInterval(load, 15000); // shop verifies -> status updates here
+    return () => clearInterval(iv);
   }, [load]);
+
+  const cancel = async (o: Order) => {
+    if (!session || !confirm(t("cancelOrder.confirm"))) return;
+    setBusyId(o.id);
+    setMsg("");
+    try {
+      await api(`/orders/${o.id}/cancel`, { body: { customer_phone: session.phone } });
+      setMsg(t("cancelOrder.done"));
+      load();
+    } catch (e) {
+      setError(errText(e));
+    }
+    setBusyId(null);
+  };
 
   if (!ready || session?.role !== "customer") return <LoadingCards count={2} />;
 
@@ -88,6 +106,11 @@ export default function OrdersPage() {
     <div className="mx-auto max-w-xl space-y-4">
       <PageTitle title={t("orders.title")} />
       {error && <Alert onRetry={load}>{error}</Alert>}
+      {msg && (
+        <Alert tone="green">
+          <span data-testid="order-msg">{msg}</span>
+        </Alert>
+      )}
       {orders === null && !error && <LoadingCards count={2} />}
       {orders?.length === 0 && <EmptyState icon={ReceiptText} title={t("orders.empty")} action={<ButtonLink href="/">{t("orders.browse")}</ButtonLink>} />}
       {orders?.map((o) => (
@@ -105,9 +128,16 @@ export default function OrdersPage() {
             <Badge tone={o.status === "picked" ? "green" : o.status === "refunded" ? "red" : "amber"}>{t(`status.${o.status}`)}</Badge>
           </div>
           {o.status === "paid" && (
-            <ButtonLink href={`/order/${o.id}`} variant="secondary" size="sm" icon={QrCode} className="mt-3 w-full">
-              {t("orders.showQr")} · <span className="font-mono">{o.qr_token}</span>
-            </ButtonLink>
+            <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_auto]">
+              <ButtonLink href={`/order/${o.id}`} variant="secondary" size="sm" icon={QrCode}>
+                {t("orders.showQr")} · <span className="font-mono">{o.qr_token}</span>
+              </ButtonLink>
+              {o.bag && new Date(o.bag.pickup_end) > new Date() && (
+                <Button variant="danger" size="sm" icon={XCircle} onClick={() => cancel(o)} loading={busyId === o.id} data-testid="cancel-order">
+                  {t("cancelOrder.button")}
+                </Button>
+              )}
+            </div>
           )}
           {o.status === "picked" && o.rating === null && <RateBox order={o} phone={session.phone} onDone={load} />}
           {o.rating !== null && (

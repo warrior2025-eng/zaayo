@@ -26,12 +26,14 @@ function pinIcon(color: string, label: string) {
 function Recenter({ lat, lng }: { lat: number; lng: number }) {
   const map = useMap();
   useEffect(() => {
-    map.setView([lat, lng], map.getZoom());
+    map.setView([lat, lng], map.getZoom(), { animate: false });
   }, [lat, lng, map]);
   return null;
 }
 
-export default function BagMap({ bags, center, activeId }: { bags: Bag[]; center: { lat: number; lng: number }; activeId?: number | null }) {
+type Props = { bags: Bag[]; center: { lat: number; lng: number }; activeId?: number | null; onSelect?: (bagId: number) => void; className?: string };
+
+export default function BagMap({ bags, center, activeId, onSelect, className = "h-72 md:h-[460px]" }: Props) {
   const { t } = useI18n();
 
   // One pin per shop (a shop can have several bags)
@@ -42,7 +44,7 @@ export default function BagMap({ bags, center, activeId }: { bags: Bag[]; center
   }, [bags]);
 
   return (
-    <MapContainer center={[center.lat, center.lng]} zoom={14} scrollWheelZoom={false} className="h-72 w-full rounded-2xl border border-stone-200 md:h-[460px]">
+    <MapContainer center={[center.lat, center.lng]} zoom={14} scrollWheelZoom={false} className={`w-full rounded-2xl border border-stone-200 ${className}`}>
       <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
       <Recenter lat={center.lat} lng={center.lng} />
       <CircleMarker center={[center.lat, center.lng]} radius={7} pathOptions={{ color: "#fff", weight: 3, fillColor: "#2563eb", fillOpacity: 1 }}>
@@ -54,11 +56,12 @@ export default function BagMap({ bags, center, activeId }: { bags: Bag[]; center
         const cheapest = Math.min(...list.map((b) => b.current_price));
         return (
           <Marker
-            key={`${shop.id}-${active}`}
+            key={shop.id} // stable key: a new key would remount the marker and close its popup
             position={[shop.lat, shop.lng]}
             icon={pinIcon(active ? "#f97316" : "#16a34a", "₹")}
             zIndexOffset={active ? 1000 : 0}
             title={shop.name}
+            eventHandlers={{ click: () => onSelect?.(list[0].id) }}
           >
             <Popup>
               <div className="min-w-[180px] text-sm">

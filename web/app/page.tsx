@@ -1,29 +1,41 @@
 "use client";
-// Customer home: hero + Try demo + Samosa Sensex + filters + map + nearby bags
-import { LocateFixed, RefreshCw, SearchX, ShoppingBag, Store } from "lucide-react";
+// Customer home: hero + live stats + Samosa Sensex + "ending soon" row + big map + bag grid + how it works
+import { ArrowDown, HandHeart, List, LocateFixed, Map as MapIcon, RefreshCw, SearchX, ShoppingBag, Store, TrendingDown } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import BagCard from "@/components/BagCard";
 import { FoodIcon } from "@/components/FoodMark";
 import Ticker from "@/components/Ticker";
-import { Alert, Button, Card, DemoBadge, EmptyState, LoadingCards, Skeleton } from "@/components/ui";
+import { Alert, Button, Card, DemoBadge, EmptyState, Skeleton, SkeletonCard, buttonClass } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useSession } from "@/lib/auth";
 import { demoLogin } from "@/lib/demo";
 import { useErrorText, useI18n } from "@/lib/i18n";
 import type { Bag } from "@/lib/types";
+import { formatDuration, useNow } from "@/lib/useNow";
 
 // Leaflet works only in the browser
 const BagMap = dynamic(() => import("@/components/BagMap"), {
   ssr: false,
-  loading: () => <Skeleton className="h-72 w-full rounded-2xl md:h-[460px]" />,
+  loading: () => <Skeleton className="h-[60vh] w-full rounded-2xl lg:h-[440px]" />,
 });
 
 const MEERUT = { lat: 28.9845, lng: 77.7064 }; // default centre (Meerut)
 const FILTERS = ["all", "veg", "jain", "egg", "nonveg"] as const;
+const SORTS = ["nearest", "discount", "ending", "price"] as const;
+type Sort = (typeof SORTS)[number];
 
-function TryDemo() {
+function sortBags(bags: Bag[], sort: Sort) {
+  const copy = [...bags];
+  if (sort === "discount") copy.sort((a, b) => b.effective_off - a.effective_off);
+  else if (sort === "ending") copy.sort((a, b) => +new Date(a.pickup_end) - +new Date(b.pickup_end));
+  else if (sort === "price") copy.sort((a, b) => a.current_price - b.current_price);
+  else copy.sort((a, b) => (a.distance_km ?? 0) - (b.distance_km ?? 0));
+  return copy;
+}
+
+function DemoButtons() {
   const { t } = useI18n();
   const errText = useErrorText();
   const router = useRouter();
@@ -34,70 +46,65 @@ function TryDemo() {
     setError("");
     try {
       await demoLogin(kind);
-      router.push(kind === "shop" ? "/shop" : "/#bags");
+      if (kind === "shop") router.push("/shop");
+      else document.getElementById("bags")?.scrollIntoView({ behavior: "smooth" });
     } catch (e) {
       setError(errText(e));
     }
     setBusy("");
   };
   return (
-    <Card className="flex flex-col gap-3" data-testid="try-demo">
-      <div>
-        <p className="font-semibold text-stone-900">{t("demo.title")}</p>
-        <p className="text-sm text-stone-500">{t("demo.subtitle")}</p>
+    <div className="space-y-2" data-testid="try-demo">
+      <p className="text-xs font-medium uppercase tracking-wide text-stone-500">{t("demo.title")}</p>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="secondary" icon={Store} onClick={() => go("shop")} loading={busy === "shop"} disabled={!!busy} data-testid="demo-shop">
+          {t("demo.shop")}
+        </Button>
+        <Button variant="secondary" icon={ShoppingBag} onClick={() => go("customer")} loading={busy === "customer"} disabled={!!busy} data-testid="demo-customer">
+          {t("demo.customer")}
+        </Button>
       </div>
-      <div className="grid gap-2 sm:grid-cols-2">
-        <button
-          data-testid="demo-shop"
-          onClick={() => go("shop")}
-          disabled={!!busy}
-          className="flex items-center gap-3 rounded-xl border border-stone-200 p-3 text-left transition hover:border-brand hover:bg-green-50 disabled:opacity-60"
-        >
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-green-50 text-brand-dark">
-            <Store className="h-5 w-5" aria-hidden />
-          </span>
-          <span className="min-w-0">
-            <span className="block text-sm font-semibold text-stone-900">{busy === "shop" ? t("demo.signingIn") : t("demo.shop")}</span>
-            <span className="block text-xs text-stone-500">{t("demo.shopHint")}</span>
-          </span>
-        </button>
-        <button
-          data-testid="demo-customer"
-          onClick={() => go("customer")}
-          disabled={!!busy}
-          className="flex items-center gap-3 rounded-xl border border-stone-200 p-3 text-left transition hover:border-accent hover:bg-orange-50 disabled:opacity-60"
-        >
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-orange-50 text-orange-700">
-            <ShoppingBag className="h-5 w-5" aria-hidden />
-          </span>
-          <span className="min-w-0">
-            <span className="block text-sm font-semibold text-stone-900">{busy === "customer" ? t("demo.signingIn") : t("demo.customer")}</span>
-            <span className="block text-xs text-stone-500">{t("demo.customerHint")}</span>
-          </span>
-        </button>
-      </div>
+      <p className="text-xs text-stone-500">{t("demo.subtitle")}</p>
       {error && <Alert>{error}</Alert>}
-    </Card>
+    </div>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-xl bg-stone-50 p-4">
+      <p className="text-xs text-stone-500">{label}</p>
+      <p className="mt-1 text-2xl font-bold tracking-tight text-stone-900 tabular-nums lg:text-3xl">{value}</p>
+    </div>
   );
 }
 
 export default function Home() {
   const { t } = useI18n();
   const errText = useErrorText();
-  const [session] = useSession();
+  const [session, ready] = useSession();
+  const now = useNow(30000);
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>("all");
+  const [sort, setSort] = useState<Sort>("nearest");
+  const [view, setView] = useState<"list" | "map">("list"); // mobile only
   const [center, setCenter] = useState(MEERUT);
   const [usingMyLocation, setUsingMyLocation] = useState(false);
   const [bags, setBags] = useState<Bag[] | null>(null);
+  const [allBags, setAllBags] = useState<Bag[] | null>(null); // unfiltered, for stats + ending soon
   const [error, setError] = useState("");
-  const [hoverId, setHoverId] = useState<number | null>(null);
+  const [activeId, setActiveId] = useState<number | null>(null);
   const [notice, setNotice] = useState("");
   const [resetting, setResetting] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const d = await api<{ bags: Bag[] }>(`/bags/nearby?lat=${center.lat}&lng=${center.lng}&food_type=${filter}`);
-      setBags(d.bags);
+      const q = `lat=${center.lat}&lng=${center.lng}`;
+      const [filtered, all] = await Promise.all([
+        api<{ bags: Bag[] }>(`/bags/nearby?${q}&food_type=${filter}`),
+        filter === "all" ? null : api<{ bags: Bag[] }>(`/bags/nearby?${q}`),
+      ]);
+      setBags(filtered.bags);
+      setAllBags((all || filtered).bags);
       setError("");
     } catch (e) {
       setError(errText(e));
@@ -109,6 +116,20 @@ export default function Home() {
     const id = setInterval(load, 30000); // prices drop live, so refresh
     return () => clearInterval(id);
   }, [load]);
+
+  const sorted = useMemo(() => (bags ? sortBags(bags, sort) : null), [bags, sort]);
+  const endingSoon = useMemo(() => (allBags ? sortBags(allBags, "ending").slice(0, 6) : []), [allBags]); // pickups that close first
+  const stats = useMemo(() => {
+    if (!allBags?.length) return null;
+    const drops = allBags.map((b) => (b.next_drop_at ? +new Date(b.next_drop_at) - now : Infinity)).filter((x) => x > 0);
+    const nextDrop = Math.min(...drops);
+    return {
+      live: allBags.length,
+      avgOff: Math.round(allBags.reduce((s, b) => s + b.effective_off, 0) / allBags.length),
+      nextDrop: Number.isFinite(nextDrop) ? formatDuration(nextDrop, t) : "—",
+      left: allBags.reduce((s, b) => s + b.qty_left, 0),
+    };
+  }, [allBags, now, t]);
 
   const myLocation = () => {
     if (!navigator.geolocation) return setNotice(t("home.locationUnsupported"));
@@ -130,6 +151,11 @@ export default function Home() {
     setNotice("");
   };
 
+  const selectFromMap = (id: number) => {
+    setActiveId(id);
+    document.getElementById(`bag-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
+
   const resetDemo = async () => {
     if (!confirm(t("home.resetConfirm"))) return;
     setResetting(true);
@@ -144,25 +170,107 @@ export default function Home() {
     setResetting(false);
   };
 
+  const map = (cls: string) => <BagMap bags={sorted || []} center={center} activeId={activeId} onSelect={selectFromMap} className={cls} />;
+
   return (
-    <div className="space-y-6">
-      <section className={`grid gap-4 ${session ? "" : "lg:grid-cols-[1.4fr_1fr]"} lg:items-stretch`}>
-        <div className="flex flex-col justify-center rounded-3xl border border-stone-200 bg-white p-6 sm:p-8">
+    <div className="space-y-10">
+      {/* Hero */}
+      <section className="grid gap-4 lg:grid-cols-[1.25fr_1fr]">
+        <div className="flex flex-col justify-center gap-5 rounded-3xl border border-stone-200 bg-white p-6 sm:p-8">
           <div className="flex items-center gap-2">
             <span className="text-xs font-semibold uppercase tracking-wider text-brand-dark">{t("home.eyebrow")}</span>
             <DemoBadge />
           </div>
-          <h1 className="mt-2 text-3xl font-bold leading-tight tracking-tight text-stone-900 sm:text-4xl">
-            {t("home.title")} <span className="text-brand">{t("home.titleAccent")}</span>
-          </h1>
-          <p className="mt-3 max-w-xl text-stone-600">{t("home.subtitle")}</p>
+          <div>
+            <h1 className="text-3xl font-bold leading-tight tracking-tight text-stone-900 sm:text-5xl">
+              {t("home.title")} <span className="text-brand">{t("home.titleAccent")}</span>
+            </h1>
+            <p className="mt-3 max-w-xl text-stone-600">{t("home.subtitle")}</p>
+          </div>
+          <div>
+            <a href="#bags" className={buttonClass("primary", "lg")}>
+              <ArrowDown className="h-4 w-4" aria-hidden />
+              {t("home.ctaBrowse")}
+            </a>
+          </div>
+          {ready && !session && <DemoButtons />}
         </div>
-        {!session && <TryDemo />}
+
+        <Card className="flex flex-col gap-3" data-testid="home-stats">
+          <div className="flex items-center justify-between gap-2">
+            <p className="font-semibold text-stone-900">{t("home.statsTitle")}</p>
+            <DemoBadge />
+          </div>
+          {stats ? (
+            <div className="grid grid-cols-2 gap-2">
+              <Stat label={t("home.statLive")} value={String(stats.live)} />
+              <Stat label={t("home.statAvgOff")} value={`${stats.avgOff}%`} />
+              <Stat label={t("home.statNextDrop")} value={stats.nextDrop} />
+              <Stat label={t("home.statLeft")} value={String(stats.left)} />
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2">
+              {[0, 1, 2, 3].map((i) => (
+                <Skeleton key={i} className="h-16" />
+              ))}
+            </div>
+          )}
+          {endingSoon[0] && (
+            <a href={`/bag/${endingSoon[0].id}`} className="mt-auto flex items-center justify-between gap-3 rounded-xl border border-orange-200 bg-orange-50/60 p-3 text-sm">
+              <span className="min-w-0">
+                <span className="block text-xs text-orange-700">{t("home.endingSoon")}</span>
+                <span className="block truncate font-medium text-stone-900">{endingSoon[0].title}</span>
+              </span>
+              <span className="shrink-0 text-lg font-bold text-brand-dark">₹{endingSoon[0].current_price}</span>
+            </a>
+          )}
+        </Card>
       </section>
 
       <Ticker />
 
+      {/* Ending soon */}
+      {endingSoon.length > 0 && (
+        <section className="space-y-3">
+          <div>
+            <h2 className="text-xl font-semibold tracking-tight text-stone-900">{t("home.endingSoon")}</h2>
+            <p className="text-sm text-stone-500">{t("home.endingSoonSub")}</p>
+          </div>
+          <div className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-2">
+            {endingSoon.map((b) => (
+              <BagCard key={b.id} bag={b} now={now} compact />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Browse */}
       <section id="bags" className="scroll-mt-24 space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h2 className="text-xl font-semibold tracking-tight text-stone-900">{t("home.browseTitle")}</h2>
+            <p className="text-sm text-stone-500">
+              {bags ? `${t("home.count", { n: bags.length })} · ` : ""}
+              {usingMyLocation ? t("home.fromYou") : t("home.fromCentre")}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <label className="flex h-9 items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-2.5 text-sm text-stone-700">
+              <span className="text-stone-500">{t("home.sort")}</span>
+              <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} className="bg-transparent font-medium focus:outline-none" data-testid="sort">
+                {SORTS.map((s) => (
+                  <option key={s} value={s}>
+                    {t(`home.sort${s[0].toUpperCase()}${s.slice(1)}`)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <Button variant="secondary" size="sm" icon={LocateFixed} onClick={myLocation} data-testid="my-location">
+              <span className="hidden sm:inline">{t("home.myLocation")}</span>
+            </Button>
+          </div>
+        </div>
+
         <div className="flex flex-wrap items-center gap-2">
           {FILTERS.map((f) => (
             <button
@@ -178,32 +286,77 @@ export default function Home() {
               {t(`food.${f}`)}
             </button>
           ))}
-          <Button variant="secondary" size="sm" icon={LocateFixed} onClick={myLocation} className="ml-auto !rounded-full" data-testid="my-location">
-            {t("home.myLocation")}
-          </Button>
+          {/* Mobile: list or map */}
+          <div className="ml-auto flex rounded-xl border border-stone-300 bg-white p-0.5 lg:hidden" role="tablist">
+            {(["list", "map"] as const).map((v) => (
+              <button
+                key={v}
+                role="tab"
+                aria-selected={view === v}
+                onClick={() => setView(v)}
+                data-testid={`view-${v}`}
+                className={`inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-sm font-medium ${view === v ? "bg-stone-900 text-white" : "text-stone-600"}`}
+              >
+                {v === "list" ? <List className="h-4 w-4" aria-hidden /> : <MapIcon className="h-4 w-4" aria-hidden />}
+                {t(v === "list" ? "home.viewList" : "home.viewMap")}
+              </button>
+            ))}
+          </div>
         </div>
         {notice && <p className="text-sm text-stone-500">{notice}</p>}
         {error && <Alert onRetry={load}>{error}</Alert>}
 
-        <div className="grid gap-4 md:grid-cols-[1fr_1.1fr]">
-          <div className="md:sticky md:top-20 md:self-start">
-            <BagMap bags={bags || []} center={center} activeId={hoverId} />
-          </div>
-          <div className="space-y-3">
-            <div className="flex items-baseline justify-between gap-2">
-              <h2 className="text-lg font-semibold text-stone-900">{t("home.nearby")}</h2>
-              {bags && <span className="text-sm text-stone-500">{t("home.count", { n: bags.length })}</span>}
+        {/* Desktop: big map on top. Mobile: map only in Map view */}
+        <div className="hidden lg:block">{map("h-[440px]")}</div>
+        {view === "map" && <div className="lg:hidden">{map("h-[60vh]")}</div>}
+
+        <div className={view === "map" ? "hidden lg:block" : ""}>
+          {sorted === null && !error && (
+            <div className="space-y-3">
+              <p className="text-sm text-stone-500">{t("common.wakingUp")}</p>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" data-testid="loading">
+                {[0, 1, 2].map((i) => (
+                  <SkeletonCard key={i} />
+                ))}
+              </div>
             </div>
-            <p className="-mt-2 text-xs text-stone-400">{usingMyLocation ? t("home.fromYou") : t("home.fromCentre")}</p>
-            {bags === null && !error && <LoadingCards />}
-            {bags?.length === 0 &&
-              (usingMyLocation ? (
-                <EmptyState icon={SearchX} title={t("home.emptyFar")} action={<Button variant="secondary" onClick={showMeerut}>{t("home.showMeerut")}</Button>} />
-              ) : (
-                <EmptyState icon={SearchX} title={t("home.empty")} />
+          )}
+          {sorted?.length === 0 &&
+            (usingMyLocation ? (
+              <EmptyState icon={SearchX} title={t("home.emptyFar")} action={<Button variant="secondary" onClick={showMeerut}>{t("home.showMeerut")}</Button>} />
+            ) : (
+              <EmptyState icon={SearchX} title={t("home.empty")} />
+            ))}
+          {sorted && sorted.length > 0 && (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {sorted.map((b) => (
+                <BagCard key={b.id} bag={b} now={now} active={activeId === b.id} onHover={setActiveId} />
               ))}
-            {bags?.map((b) => <BagCard key={b.id} bag={b} active={hoverId === b.id} onHover={setHoverId} />)}
-          </div>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* How it works */}
+      <section className="space-y-4">
+        <h2 className="text-xl font-semibold tracking-tight text-stone-900">{t("home.howTitle")}</h2>
+        <div className="grid gap-3 md:grid-cols-3">
+          {[
+            { icon: Store, title: t("home.how1Title"), body: t("home.how1Body") },
+            { icon: TrendingDown, title: t("home.how2Title"), body: t("home.how2Body") },
+            { icon: HandHeart, title: t("home.how3Title"), body: t("home.how3Body") },
+          ].map(({ icon: Icon, title, body }, i) => (
+            <Card key={title} className="flex gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-green-50 text-brand-dark">
+                <Icon className="h-5 w-5" aria-hidden />
+              </span>
+              <div>
+                <p className="text-xs font-semibold text-stone-400">0{i + 1}</p>
+                <p className="font-semibold text-stone-900">{title}</p>
+                <p className="mt-1 text-sm text-stone-500">{body}</p>
+              </div>
+            </Card>
+          ))}
         </div>
       </section>
 

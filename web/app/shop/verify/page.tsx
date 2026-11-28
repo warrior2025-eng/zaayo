@@ -3,6 +3,7 @@
 import { CheckCircle2, ClipboardPaste, ScanLine } from "lucide-react";
 import { useState } from "react";
 import { Alert, Button, Card, Input, LoadingCards, PageTitle } from "@/components/ui";
+import QrScanner from "@/components/QrScanner";
 import { useRequireShop } from "@/components/useRequireShop";
 import { api } from "@/lib/api";
 import { rupee } from "@/lib/format";
@@ -20,19 +21,22 @@ export default function VerifyPage() {
 
   if (!session) return <LoadingCards count={1} />;
 
-  const verify = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const verifyToken = async (code: string) => {
     setBusy(true);
     setError("");
     setResult(null);
     try {
-      const r = await api<{ order: Order }>("/shop/verify", { body: { token }, auth: true });
+      const r = await api<{ order: Order }>("/shop/verify", { body: { token: code }, auth: true });
       setResult(r.order);
       setToken("");
     } catch (err) {
       setError(errText(err));
     }
     setBusy(false);
+  };
+  const verify = (e: React.FormEvent) => {
+    e.preventDefault();
+    verifyToken(token);
   };
 
   const paste = async () => {
@@ -46,7 +50,13 @@ export default function VerifyPage() {
   return (
     <div className="mx-auto max-w-sm space-y-4">
       <PageTitle title={t("verify.title")} subtitle={t("verify.subtitle")} />
-      <Card>
+      <Card className="space-y-4">
+        <QrScanner
+          onResult={(code) => {
+            setToken(code);
+            verifyToken(code);
+          }}
+        />
         <form onSubmit={verify} className="space-y-3">
           <Input
             className="h-12 text-center font-mono text-lg uppercase tracking-widest"

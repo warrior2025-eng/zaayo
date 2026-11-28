@@ -1,9 +1,10 @@
 "use client";
 // ZaayoSense: how much LESS to make tomorrow. Sample data or CSV upload, festival toggle, chart + table.
 import { Database, FileDown, Info, LineChart, Upload } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Alert, Button, Card, DemoBadge, EmptyState, LoadingCards, PageTitle, Skeleton, buttonClass } from "@/components/ui";
+import SalesLog, { type SalesSummary } from "@/components/SalesLog";
 import { useRequireShop } from "@/components/useRequireShop";
 import { API_BASE, api } from "@/lib/api";
 import { rupee } from "@/lib/format";
@@ -19,7 +20,7 @@ type Item = {
   reduce_by: number;
   monthly_saving: number;
 };
-type Result = { weekday_index: number; festival: boolean; items: Item[]; total_monthly_saving: number; source: "sample" | "csv" };
+type Result = { weekday_index: number; festival: boolean; items: Item[]; total_monthly_saving: number; source: "sample" | "csv" | "history"; saved_rows?: number };
 
 // Validated colour-blind-safe pair: brand orange = made now, dark green = ZaayoSense suggestion
 const MADE = "#f97316";
@@ -34,6 +35,16 @@ export default function ZaayoSensePage() {
   const [res, setRes] = useState<Result | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [summary, setSummary] = useState<SalesSummary | null>(null);
+  const [saveCsv, setSaveCsv] = useState(false);
+  const [msg, setMsg] = useState("");
+
+  const loadSummary = useCallback(() => {
+    api<SalesSummary>("/shop/sales/summary", { auth: true }).then(setSummary).catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (session) loadSummary();
+  }, [session, loadSummary]);
 
   if (!session) return <LoadingCards count={1} />;
 
@@ -41,7 +52,10 @@ export default function ZaayoSensePage() {
     setBusy(true);
     setError("");
     try {
-      setRes(await api<Result>("/zaayo-sense/predict", { auth: true, body: { use_sample: useSample, csv_text: useSample ? null : file?.text, festival: fest } }));
+      const r = await api<Result>("/zaayo-sense/predict", { auth: true, body: { use_sample: useSample, csv_text: useSample ? null : file?.text, festival: fest, save_csv: !useSample && saveCsv } });
+      setRes(r);
+      setMsg(r.saved_rows ? t("sales.savedRows", { n: r.saved_rows }) : "");
+      if (r.saved_rows) loadSummary();
     } catch (e) {
       setError(errText(e));
     }
@@ -58,7 +72,7 @@ export default function ZaayoSensePage() {
   const toggleFestival = () => {
     const next = !festival;
     setFestival(next);
-    if (res) run(res.source === "sample", next);
+    if (res) run(res.source !== "csv", next);
   };
 
   const itemName = (k: string) => (has(`sense.items.${k}`) ? t(`sense.items.${k}`) : k);
@@ -76,7 +90,7 @@ export default function ZaayoSensePage() {
 
       <Card className="flex flex-wrap items-center gap-3">
         <Button icon={Database} onClick={() => run(true)} loading={busy && !csv} data-testid="sense-sample">
-          {t("sense.sample")}
+          {summary?.enough ? t("sales.useMine") : t("sense.sample")}
         </Button>
         <label className={buttonClass("secondary", "md", "cursor-pointer")}>
           <Upload className="h-4 w-4" aria-hidden />
@@ -104,7 +118,16 @@ export default function ZaayoSensePage() {
           </button>
         </div>
       </Card>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-500">
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={saveCsv} onChange={(e) => setSaveCsv(e.target.checked)} className="h-4 w-4 accent-green-600" data-testid="save-csv" />
+          {t("sales.saveCsv")}
+        </label>
+        {summary && summary.days > 0 && <span data-testid="sales-status">{t("sales.status", { n: summary.days })}</span>}
+      </div>
+      {summary && !summary.enough && <p className="text-xs text-stone-500">{t("sales.need")}</p>}
       {csv && <p className="text-xs text-stone-500">{t("sense.file", { name: csv.name })}</p>}
+      {msg && <Alert tone="green">{msg}</Alert>}
       {error && <Alert>{error}</Alert>}
 
       {busy && (
@@ -123,7 +146,7 @@ export default function ZaayoSensePage() {
             <p className="text-sm text-green-100">{res.festival ? t("sense.basisFestival", { day }) : t("sense.basis", { day })}</p>
             <p className="mt-1 text-3xl font-bold tracking-tight sm:text-5xl">{t("sense.headline", { amount: rupee(res.total_monthly_saving) })}</p>
             <p className="mx-auto mt-2 max-w-xl text-xs text-green-100">
-              {t("sense.estimate", { source: res.source === "csv" ? t("sense.sourceCsv") : t("sense.sourceSample") })}
+              {t("sense.estimate", { source: res.source === "csv" ? t("sense.sourceCsv") : res.source === "history" ? t("sales.sourceHistory") : t("sense.sourceSample") })}
             </p>
           </section>
 
@@ -189,6 +212,7 @@ export default function ZaayoSensePage() {
           </p>
         </>
       )}
+      <SalesLog summary={summary} onSaved={setSummary} />
     </div>
   );
 }
