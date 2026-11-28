@@ -211,6 +211,7 @@ def bags_nearby(lat: float = MEERUT[0], lng: float = MEERUT[1], food_type: str =
     trust = trust_map(session)
     ft = food_type.lower()
     out = []
+    nearest = None
     for bag, shop in _live_rows(session, now):
         # "Veg" filter me Jain bhi aata hai (Jain khana bhi shakahari hai)
         if ft == "veg" and bag.food_type not in ("veg", "jain"):
@@ -220,8 +221,59 @@ def bags_nearby(lat: float = MEERUT[0], lng: float = MEERUT[1], food_type: str =
         d = bag_dict(bag, shop, now, trust.get(shop.id), origin=(lat, lng))
         if d["distance_km"] <= radius_km:
             out.append(d)
+        elif nearest is None or d["distance_km"] < nearest["distance_km"]:
+            nearest = {"distance_km": d["distance_km"], "shop_name": shop.name, "lat": shop.lat, "lng": shop.lng,
+                       "bag_id": bag.id}
     out.sort(key=lambda d: d["distance_km"])
-    return {"center": {"lat": lat, "lng": lng}, "count": len(out), "bags": out, "server_time": iso(now)}
+    # Kuch na mile to sabse paas wala live bag batao (radius ke bahar), taaki user wahan ja sake
+    return {"center": {"lat": lat, "lng": lng}, "radius_km": radius_km, "count": len(out), "bags": out,
+            "nearest_outside": None if out else nearest, "server_time": iso(now)}
+
+
+@app.get("/stats/impact")
+def impact_stats(session: Session = Depends(get_session)):
+    """Totals across all shops, straight from the database (demo data included, so the UI labels it)."""
+    now = utcnow()
+    rows = session.exec(select(Order, Bag).where(Order.bag_id == Bag.id).where(Order.status.in_(("paid", "picked")))).all()
+    bags_sold = sum(o.qty for o, _ in rows)
+    customer_saved = sum(max(b.original_value * o.qty - o.amount, 0) for o, b in rows)
+    dons = session.exec(select(Donation)).all()
+    bags_donated = sum(d.qty for d in dons)
+    meals = bags_sold + bags_donated
+    food_kg = round(meals * 0.4, 1)
+    return {
+        "meals_saved": meals,
+        "food_kg": food_kg,
+        "co2_kg": round(food_kg * 2.5, 1),
+        "customer_saved": customer_saved,
+        "bags_sold": bags_sold,
+        "bags_donated": bags_donated,
+        "donated_value": sum(d.value for d in dons),
+        "shops": len(session.exec(select(Shop)).all()),
+        "live_bags": len(_live_rows(session, now)),
+    }
+
+
+@app.get("/shops")
+def list_shops(lat: float = MEERUT[0], lng: float = MEERUT[1], radius_km: float = 25,
+               session: Session = Depends(get_session)):
+    """Shops near a point with trust score, live bag count and cheapest live price."""
+    now = utcnow()
+    trust = trust_map(session)
+    live: dict[int, list] = {}
+    for bag, shop in _live_rows(session, now):
+        p = price_info(bag.original_value, bag.min_price, bag.pickup_start, bag.pickup_end, now)
+        live.setdefault(shop.id, []).append((p["current_price"], bag.id))
+    out = []
+    for shop in session.exec(select(Shop)).all():
+        dist = round(haversine_km(lat, lng, shop.lat, shop.lng), 2)
+        if dist > radius_km:
+            continue
+        prices = sorted(live.get(shop.id, []))  # (price, bag_id), cheapest first
+        out.append({**shop_dict(shop, trust.get(shop.id)), "distance_km": dist, "live_bags": len(prices),
+                    "from_price": prices[0][0] if prices else None, "cheapest_bag_id": prices[0][1] if prices else None})
+    out.sort(key=lambda x: (-x["live_bags"], x["distance_km"]))
+    return {"count": len(out), "shops": out}
 
 
 @app.get("/ticker")
