@@ -53,7 +53,8 @@ export default function StatsCard({ bags, nearest, radius, now, area, onGoTo }: 
           <p className="mt-0.5 flex flex-wrap items-center gap-x-1 text-xs text-green-100">
             <Clock className="h-3.5 w-3.5" aria-hidden />
             <span data-testid="stats-area">{area}</span>
-            <span>· {t("home.statsUpdated", { time: fmtTime(new Date(now).toISOString()) })}</span>
+            {/* time differs between server render and browser: no hydration error */}
+            <span suppressHydrationWarning>· {t("home.statsUpdated", { time: fmtTime(new Date(now).toISOString()) })}</span>
           </p>
         </div>
         <span className="shrink-0 rounded-full bg-white/15 px-2 py-0.5 text-xs font-medium text-white">{t("common.demoData")}</span>

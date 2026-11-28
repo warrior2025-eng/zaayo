@@ -644,8 +644,8 @@ def rate_order(order_id: int, body: RateIn, session: Session = Depends(get_sessi
     except Exception as e:
         session.rollback()
         print(f"[trust] refresh skipped: {e}")
-    bag = session.get(Bag, o.bag_id)
-    return {"ok": True, "trust": trust_map(session).get(bag.shop_id)}
+    bag = session.get(Bag, o.bag_id)  # may be gone if a demo reset ran meanwhile
+    return {"ok": True, "trust": trust_map(session).get(bag.shop_id) if bag else None}
 
 
 # ---------------- Shop ----------------
