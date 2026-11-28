@@ -63,6 +63,7 @@ const hinglish: Messages = {
     eyebrow: "Meerut",
     title: "Aaj raat ka bacha khana,",
     titleAccent: "70% tak sasta.",
+    heroFoods: "Bread, jalebi, samosa, chai, biryani aur bahut kuch, har shaam.",
     subtitle: "Bakery, mithai aur canteen apna bacha khana Zaayo Bag bana ke daalte hain. Jitni der, utna sasta. Jo na bike, wo NGO ko.",
     ctaBrowse: "Bags dekho",
     statsTitle: "Aaj raat aapke paas",

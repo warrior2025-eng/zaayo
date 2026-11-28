@@ -3,6 +3,7 @@
 // map + bag grid, shops nearby, how it works, for-shops call to action, safety & trust, FAQ.
 import { ArrowDown, Bike, HandHeart, List, LocateFixed, Map as MapIcon, RefreshCw, SearchX, ShoppingBag, Store, TrendingDown } from "lucide-react";
 import dynamic from "next/dynamic";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import BagCard from "@/components/BagCard";
@@ -185,20 +186,35 @@ export default function Home() {
     <div className="space-y-12">
       {/* Hero */}
       <section className="grid gap-4 lg:grid-cols-[1.25fr_1fr]">
-        <div className="relative overflow-hidden rounded-3xl border border-orange-100 bg-[#fffaf3] p-6 sm:p-8" data-testid="hero">
-          <div aria-hidden className="food-hero-pattern pointer-events-none absolute inset-0 opacity-40" />
+        <div className="relative overflow-hidden rounded-3xl bg-stone-900 p-6 shadow-lg sm:p-8" data-testid="hero">
+          {/* real food photo with a dark fade, so the white text stays readable */}
+          <Image src="/food/canteen-1.jpg" alt="" fill priority sizes="(max-width: 1024px) 100vw, 60vw" className="object-cover" />
+          <div aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-r from-stone-950/95 via-stone-950/80 to-stone-950/40" />
+          <div aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-t from-stone-950/70 via-transparent to-transparent" />
           <div className="relative flex h-full flex-col justify-center gap-5">
             <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-brand-dark" data-testid="hero-area">
+              <span className="text-xs font-semibold uppercase tracking-wider text-amber-300" data-testid="hero-area">
                 {areaName}
               </span>
               <DemoBadge />
             </div>
             <div>
-              <h1 className="text-3xl font-bold leading-tight tracking-tight text-stone-900 sm:text-5xl">
-                {t("home.title")} <span className="text-brand">{t("home.titleAccent")}</span>
+              <h1 className="text-3xl font-bold leading-tight tracking-tight text-white sm:text-5xl">
+                {t("home.title")}{" "}
+                <span className="bg-gradient-to-r from-lime-300 via-green-300 to-amber-300 bg-clip-text text-transparent">{t("home.titleAccent")}</span>
               </h1>
-              <p className="mt-3 max-w-xl text-stone-600">{t("home.subtitle")}</p>
+              <p className="mt-3 max-w-xl text-white/85">{t("home.subtitle")}</p>
+            </div>
+            {/* a row of real dishes */}
+            <div className="flex items-center gap-3" data-testid="hero-foods">
+              <div className="flex -space-x-3">
+                {["bakery-1", "mithai-2", "cafe-2", "cafe-1", "biryani-1"].map((p) => (
+                  <span key={p} className="relative h-11 w-11 overflow-hidden rounded-full ring-2 ring-white/90 sm:h-12 sm:w-12">
+                    <Image src={`/food/${p}.jpg`} alt="" fill sizes="48px" className="object-cover" />
+                  </span>
+                ))}
+              </div>
+              <p className="text-xs font-medium text-white/80 sm:text-sm">{t("home.heroFoods")}</p>
             </div>
             <div>
               <a href="#bags" className={buttonClass("primary", "lg")}>
@@ -208,7 +224,7 @@ export default function Home() {
             </div>
             {ready && !session && (
               <div className="space-y-2" data-testid="try-demo">
-                <p className="text-xs font-medium uppercase tracking-wide text-stone-500">{t("demo.title")}</p>
+                <p className="text-xs font-medium uppercase tracking-wide text-white/70">{t("demo.title")}</p>
                 <div className="flex flex-wrap gap-2">
                   <Button variant="secondary" icon={Store} onClick={() => tryDemo("shop")} loading={busy === "shop"} disabled={!!busy} data-testid="demo-shop">
                     {t("demo.shop")}
@@ -217,7 +233,7 @@ export default function Home() {
                     {t("demo.customer")}
                   </Button>
                 </div>
-                <p className="text-xs text-stone-500">{t("demo.subtitle")}</p>
+                <p className="text-xs text-white/70">{t("demo.subtitle")}</p>
               </div>
             )}
           </div>

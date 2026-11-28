@@ -62,6 +62,7 @@ const en = {
     eyebrow: "Meerut",
     title: "Tonight's surplus food,",
     titleAccent: "for up to 70% less.",
+    heroFoods: "Bread, jalebi, samosa, chai, biryani and more, every evening.",
     subtitle: "Bakeries, sweet shops and canteens list unsold food as Zaayo Bags. The later it gets, the cheaper it gets. Whatever is left goes to an NGO.",
     ctaBrowse: "Browse bags",
     statsTitle: "Tonight near you",

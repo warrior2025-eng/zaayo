@@ -1,6 +1,7 @@
 "use client";
 // "Tonight near you": live numbers for the current area, or a clear empty state with the nearest bag.
 import { ArrowRight, Clock, MapPinOff, Package, Percent, ShoppingBag, Timer, TrendingDown, type LucideIcon } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import { fmtTime, rupee } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
@@ -46,7 +47,10 @@ export default function StatsCard({ bags, nearest, radius, now, area, onGoTo }: 
 
   return (
     <div className="relative flex min-h-[340px] flex-col gap-4 overflow-hidden rounded-3xl bg-brand-dark p-5 text-white shadow-sm sm:p-6" data-testid="home-stats">
-      <div aria-hidden className="food-pattern-light pointer-events-none absolute inset-0" />
+      {/* real food photo under a deep green fade: richer, but the white numbers stay readable */}
+      <Image src="/food/mithai-2.jpg" alt="" fill sizes="(max-width: 1024px) 100vw, 40vw" className="object-cover" />
+      <div aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-br from-brand-dark/95 via-brand-dark/85 to-emerald-950/75" />
+      <div aria-hidden className="food-pattern-light pointer-events-none absolute inset-0 opacity-60" />
       <div className="relative flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="text-lg font-semibold">{t("home.statsTitle")}</p>
