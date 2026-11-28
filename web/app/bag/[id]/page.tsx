@@ -152,7 +152,11 @@ export default function BagPage() {
       </Link>
 
       <Card className="space-y-4 overflow-hidden">
-        <FoodBanner type={shop.type} seed={bag.id} className="-mx-4 -mt-4 h-36 sm:-mx-5 sm:-mt-5 sm:h-44" />
+        <FoodBanner type={shop.type} foodType={bag.food_type} seed={bag.id} className="-mx-4 -mt-4 h-44 sm:-mx-5 sm:-mt-5 sm:h-56" sizes="(max-width: 640px) 100vw, 640px" priority>
+          <span className="absolute bottom-2 right-3 rounded-full bg-black/45 px-2 py-0.5 text-[11px] font-medium text-white" data-testid="sample-photo">
+            {t("bag.samplePhoto")}
+          </span>
+        </FoodBanner>
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-stone-100 text-stone-700">

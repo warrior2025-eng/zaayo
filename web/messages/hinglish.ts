@@ -41,6 +41,7 @@ const hinglish: Messages = {
     demo: "Demo version: sample data aur mock payment",
     credits: "Zaayo by Team StackVolt. Saari shops, NGOs aur numbers demo hain, asli traction nahi. Map © OpenStreetMap contributors.",
     points: "Zaayo Point partners",
+    photos: "Khane ki photos: Unsplash (sample photos, asli bag nahi).",
   },
   food: {
     all: "Sab",
@@ -193,6 +194,7 @@ const hinglish: Messages = {
     goneTitle: "Ye bag ab list me nahi hai",
     goneBody: "Shayad bik gaya, ya demo data reset hua. Aapke paas naye bags hain.",
     goneCta: "Paas ke bags dekho",
+    samplePhoto: "Sample photo. Har bag ek surprise hai.",
   },
   pay: {
     title: "UPI se pay karo",

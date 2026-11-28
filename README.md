@@ -174,3 +174,21 @@ so expired bags are auto-donated on requests (at most once a minute); the closin
 
 - Open the site **5 minutes early**: the free serverless API and Neon database sleep when idle; the first load takes a few seconds.
 - Press **Reset demo data** so every bag has a fresh pickup window.
+
+## Food photo credits
+
+Sample photos on bag cards and bag pages (bundled in `web/public/food/`), all from [Unsplash](https://unsplash.com)
+under the Unsplash License (free to use, no permission needed). They are illustrations: a Zaayo Bag's contents vary.
+A veg, Jain or egg bag never gets a non-veg photo.
+
+| File | Photo | Photographer |
+|---|---|---|
+| `bakery-1.jpg` | [Artisan loaves on a rack](https://unsplash.com/photos/1l2qWh-W5AU) | Intrepid |
+| `bakery-2.jpg` | [Breads in a basket](https://unsplash.com/photos/Emhz3miT6mo) | Mae Mu |
+| `mithai-1.jpg` | [Indian sweets display](https://unsplash.com/photos/3zgia9k593w) | Sadia Alam |
+| `mithai-2.jpg` | [Jalebi and fried sweets](https://unsplash.com/photos/NsFJOFvAt2I) | Shoeib Abolhassani |
+| `cafe-1.jpg` | [Tea poured into clay cups](https://unsplash.com/photos/gXYwwTQ_tZw) | AJOY DAS |
+| `cafe-2.jpg` | [Samosas on a tray](https://unsplash.com/photos/8T9AVksyt7s) | kabir cheema |
+| `canteen-1.jpg` | [Vegetarian thali](https://unsplash.com/photos/KNWcoAjMY4Q) | Zoshua Colah |
+| `canteen-2.jpg` | [Thali tray with dal and roti](https://unsplash.com/photos/9iDRF3gVngk) | Zoshua Colah |
+| `biryani-1.jpg` | [Chicken biryani bowl](https://unsplash.com/photos/ysmeQt1dzcw) | Mario Raj |

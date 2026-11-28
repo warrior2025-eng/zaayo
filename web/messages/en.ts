@@ -40,6 +40,7 @@ const en = {
     demo: "Demo version: sample data & mock payment",
     credits: "Zaayo by Team StackVolt. All shops, NGOs and numbers are demo data, not real traction. Map © OpenStreetMap contributors.",
     points: "Zaayo Point partners",
+    photos: "Food photos: Unsplash (sample photos, not the exact bag).",
   },
   food: {
     all: "All",
@@ -192,6 +193,7 @@ const en = {
     goneTitle: "This bag is no longer listed",
     goneBody: "It may be sold out, or the demo data was reset. Fresh bags are waiting near you.",
     goneCta: "See bags near you",
+    samplePhoto: "Sample photo. Every bag is a surprise.",
   },
   pay: {
     title: "Pay with UPI",

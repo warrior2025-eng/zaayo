@@ -16,6 +16,7 @@ export default function Footer() {
           {t("footer.demo")}
         </p>
         <p className="max-w-2xl">{t("footer.credits")}</p>
+        <p className="max-w-2xl">{t("footer.photos")}</p>
         <Link href="/point" className="font-medium text-stone-600 underline-offset-2 hover:underline" data-testid="footer-points">
           {t("footer.points")}
         </Link>
