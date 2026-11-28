@@ -6,6 +6,7 @@ import { useI18n } from "@/lib/i18n";
 import { shopArea, shopTitle } from "@/lib/shop";
 import type { Bag } from "@/lib/types";
 import { formatDuration } from "@/lib/useNow";
+import FoodBanner from "./FoodBanner";
 import FoodMark from "./FoodMark";
 import PriceTimeline from "./PriceTimeline";
 import ShopTypeIcon from "./ShopTypeIcon";
@@ -35,24 +36,30 @@ export default function BagCard({ bag, now, active, onHover, compact }: Props) {
       <Link
         href={`/bag/${bag.id}`}
         data-testid="featured-card"
-        className="flex w-64 shrink-0 snap-start flex-col rounded-2xl border border-stone-200 bg-white p-4 transition hover:border-stone-300 hover:shadow-md"
+        className="flex w-64 shrink-0 snap-start flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white transition hover:border-stone-300 hover:shadow-md"
       >
-        <div className="flex items-center gap-2 text-xs text-stone-500">
-          <ShopTypeIcon type={bag.shop.type} className="h-4 w-4" />
-          <span className="truncate">{shopTitle(bag.shop, t)}</span>
+        <FoodBanner type={bag.shop.type} seed={bag.id} className="h-20">
+          <div className="flex h-full items-end justify-between gap-2 p-2.5">
+            <span className="flex min-w-0 items-center gap-1.5 text-xs font-semibold text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.6)]">
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-white text-stone-700">
+                <ShopTypeIcon type={bag.shop.type} className="h-3.5 w-3.5" />
+              </span>
+              <span className="truncate">{shopTitle(bag.shop, t)}</span>
+            </span>
+            <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-xs font-bold text-orange-700 shadow-sm">{t("bag.off", { n: bag.effective_off })}</span>
+          </div>
+        </FoodBanner>
+        <div className="p-4 pt-3">
+          <p className="line-clamp-1 font-semibold text-stone-900">{bag.title}</p>
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span className="text-xl font-bold text-brand-dark tabular-nums">{rupee(bag.current_price)}</span>
+            <span className="text-xs text-stone-400 line-through">{rupee(bag.original_value)}</span>
+          </div>
+          <p className="mt-2 flex items-center gap-1 text-xs font-medium text-orange-700">
+            <Timer className="h-3.5 w-3.5" aria-hidden />
+            {t("countdown.endsIn", { t: formatDuration(new Date(bag.pickup_end).getTime() - now, t) })}
+          </p>
         </div>
-        <p className="mt-1 line-clamp-1 font-semibold text-stone-900">{bag.title}</p>
-        <div className="mt-2 flex items-baseline gap-2">
-          <span className="text-xl font-bold text-brand-dark tabular-nums">{rupee(bag.current_price)}</span>
-          <span className="text-xs text-stone-400 line-through">{rupee(bag.original_value)}</span>
-          <Badge tone="orange" className="ml-auto">
-            {t("bag.off", { n: bag.effective_off })}
-          </Badge>
-        </div>
-        <p className="mt-2 flex items-center gap-1 text-xs font-medium text-orange-700">
-          <Timer className="h-3.5 w-3.5" aria-hidden />
-          {t("countdown.endsIn", { t: formatDuration(new Date(bag.pickup_end).getTime() - now, t) })}
-        </p>
       </Link>
     );
   }
@@ -66,42 +73,44 @@ export default function BagCard({ bag, now, active, onHover, compact }: Props) {
       onMouseLeave={() => onHover?.(null)}
       className={`flex flex-col overflow-hidden rounded-2xl border bg-white transition hover:border-stone-300 hover:shadow-md ${active ? "border-brand ring-1 ring-brand" : "border-stone-200"}`}
     >
-      {/* Shop strip */}
-      <div className="flex items-center gap-3 border-b border-stone-100 bg-stone-50/70 px-4 py-2.5">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-stone-600 ring-1 ring-stone-200">
-          <ShopTypeIcon type={bag.shop.type} />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium text-stone-800" data-testid="card-shop">
-            {shopTitle(bag.shop, t)}
-          </p>
-          <p className="flex items-center gap-1 truncate text-[11px] text-stone-500">
-            {shopArea(bag.shop, t)}
-            {bag.shop.fssai_verified && (
-              <span className="inline-flex items-center gap-0.5 text-green-700">
-                · <BadgeCheck className="h-3 w-3" aria-hidden />
-                {t("mystery.fssaiVerified")}
+      {/* Food banner: shop type colours + food pattern; text on a dark fade or solid pills */}
+      <FoodBanner type={bag.shop.type} seed={bag.id} className="h-32">
+        <div className="flex h-full flex-col justify-between p-3">
+          <div className="flex items-start justify-between gap-2">
+            <span className="rounded-full bg-white px-2.5 py-1 text-sm font-bold text-orange-700 shadow-sm">{t("bag.off", { n: bag.effective_off })}</span>
+            {bag.distance_km !== undefined && (
+              <span className="inline-flex items-center gap-0.5 rounded-full bg-white/90 px-2 py-0.5 text-xs font-medium text-stone-800 shadow-sm" data-testid="bag-distance">
+                <MapPin className="h-3.5 w-3.5" aria-hidden />
+                {t("common.km", { n: bag.distance_km.toFixed(1) })}
               </span>
             )}
-          </p>
+          </div>
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-stone-700 shadow-sm">
+              <ShopTypeIcon type={bag.shop.type} />
+            </span>
+            <div className="min-w-0 flex-1 [text-shadow:0_1px_3px_rgba(0,0,0,0.6)]">
+              <p className="truncate text-sm font-semibold text-white" data-testid="card-shop">
+                {shopTitle(bag.shop, t)}
+              </p>
+              <p className="flex items-center gap-1 truncate text-[11px] font-medium text-white/95">
+                {shopArea(bag.shop, t)}
+                {bag.shop.fssai_verified && (
+                  <span className="inline-flex items-center gap-0.5">
+                    · <BadgeCheck className="h-3 w-3" aria-hidden />
+                    {t("mystery.fssaiVerified")}
+                  </span>
+                )}
+              </p>
+            </div>
+          </div>
         </div>
-        {bag.distance_km !== undefined && (
-          <span className="inline-flex shrink-0 items-center gap-0.5 text-xs text-stone-500" data-testid="bag-distance">
-            <MapPin className="h-3.5 w-3.5" aria-hidden />
-            {t("common.km", { n: bag.distance_km.toFixed(1) })}
-          </span>
-        )}
-      </div>
+      </FoodBanner>
 
       <div className="flex flex-1 flex-col gap-3 p-4">
-        <div className="flex items-start justify-between gap-3">
-          <h3 className="font-semibold leading-snug text-stone-900" data-testid="bag-title">
-            {bag.title}
-          </h3>
-          <Badge tone="orange" className="shrink-0 !text-sm !font-semibold">
-            {t("bag.off", { n: bag.effective_off })}
-          </Badge>
-        </div>
+        <h3 className="font-semibold leading-snug text-stone-900" data-testid="bag-title">
+          {bag.title}
+        </h3>
         <div className="flex flex-wrap items-center gap-2">
           <FoodMark type={bag.food_type} />
           <TrustBadge score={bag.shop.trust_score} isNew={bag.shop.trust_new} />

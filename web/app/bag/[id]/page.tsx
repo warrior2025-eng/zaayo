@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { type Choice, FulfilmentPicker, MoneyBreakdown, feeFor } from "@/components/Delivery";
+import FoodBanner from "@/components/FoodBanner";
 import FoodMark from "@/components/FoodMark";
 import ShopTypeIcon from "@/components/ShopTypeIcon";
 import TrustBadge from "@/components/TrustBadge";
@@ -150,7 +151,8 @@ export default function BagPage() {
         {t("bag.allBags")}
       </Link>
 
-      <Card className="space-y-4">
+      <Card className="space-y-4 overflow-hidden">
+        <FoodBanner type={shop.type} seed={bag.id} className="-mx-4 -mt-4 h-36 sm:-mx-5 sm:-mt-5 sm:h-44" />
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-stone-100 text-stone-700">
