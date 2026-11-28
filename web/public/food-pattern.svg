@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300" viewBox="0 0 300 300" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <!-- Zaayo food line-art tile (original). Green #16a34a + orange #f97316. -->
+  <!-- samosa -->
+  <g transform="translate(8 12) rotate(-8 32 32)" stroke="#f97316">
+    <path d="M32 8 L56 50 Q44 56 30 56 Q16 56 8 50 Z"/>
+    <path d="M32 8 L30 56"/>
+    <path d="M12 47 L16 50 M20 51 L23 53 M40 53 L43 51 M48 50 L52 47"/>
+  </g>
+  <!-- croissant -->
+  <g transform="translate(112 6) rotate(10 32 32)" stroke="#16a34a">
+    <path d="M6 46 C8 24 20 14 32 14 C44 14 56 24 58 46 C50 40 42 34 32 34 C22 34 14 40 6 46 Z"/>
+    <path d="M19 37 L16 22"/><path d="M32 34 L32 14"/><path d="M45 37 L48 22"/>
+  </g>
+  <!-- chai cup -->
+  <g transform="translate(220 14) rotate(-6 32 32)" stroke="#f97316">
+    <path d="M14 26 H44 V40 A12 12 0 0 1 32 52 H26 A12 12 0 0 1 14 40 Z"/>
+    <path d="M44 30 H48 A6 6 0 0 1 48 42 H44"/>
+    <path d="M22 20 Q19 15 22 10"/><path d="M30 20 Q27 15 30 10"/><path d="M38 20 Q35 15 38 10"/>
+    <path d="M10 57 H48"/>
+  </g>
+  <!-- jalebi -->
+  <g transform="translate(14 112) rotate(15 32 32)" stroke="#16a34a">
+    <path d="M32 32 A3 3 0 1 1 35 35 A7 7 0 1 1 25 28 A11 11 0 1 1 43 40 A15 15 0 1 1 17 22"/>
+  </g>
+  <!-- cupcake / pastry -->
+  <g transform="translate(118 110) rotate(-10 32 32)" stroke="#f97316">
+    <path d="M18 34 L22 56 H42 L46 34 Z"/>
+    <path d="M26 36 L28 54"/><path d="M38 36 L36 54"/>
+    <path d="M16 34 Q16 24 26 24 Q28 16 32 16 Q36 16 38 24 Q48 24 48 34 Z"/>
+    <circle cx="32" cy="11" r="3"/>
+  </g>
+  <!-- laddoo -->
+  <g transform="translate(222 112) rotate(5 32 32)" stroke="#16a34a">
+    <circle cx="23" cy="42" r="10"/><circle cx="43" cy="42" r="10"/><circle cx="33" cy="25" r="10"/>
+    <circle cx="20" cy="40" r="0.8"/><circle cx="45" cy="44" r="0.8"/><circle cx="35" cy="22" r="0.8"/><circle cx="30" cy="28" r="0.8"/>
+  </g>
+  <!-- bread loaf -->
+  <g transform="translate(6 214) rotate(-12 32 32)" stroke="#f97316">
+    <path d="M10 30 Q10 16 32 16 Q54 16 54 30 V50 A4 4 0 0 1 50 54 H14 A4 4 0 0 1 10 50 Z"/>
+    <path d="M22 28 L28 22"/><path d="M30 30 L36 24"/><path d="M38 32 L44 26"/>
+  </g>
+  <!-- leaf -->
+  <g transform="translate(116 214) rotate(8 32 32)" stroke="#16a34a">
+    <path d="M12 52 C12 24 32 12 54 10 C52 32 40 52 12 52 Z"/>
+    <path d="M12 52 L40 24"/>
+  </g>
+  <!-- Zaayo bag -->
+  <g transform="translate(222 214) rotate(-8 32 32)" stroke="#f97316">
+    <path d="M14 24 H50 L47 56 H17 Z"/>
+    <path d="M24 24 V20 A8 8 0 0 1 40 20 V24"/>
+    <path d="M24 36 H40 L24 48 H40"/>
+  </g>
+</svg>

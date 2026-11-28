@@ -48,7 +48,7 @@ export default function Navbar() {
           { href: "/orders", label: t("nav.orders") },
           ...(session ? [] : [{ href: "/login?role=shop", label: t("nav.forShops") }]),
         ];
-  const isActive = (href: string) => (href === "/" || href === "/shop" ? path === href : path.startsWith(href.split("?")[0]));
+  const isActive = (href: string) => (href.includes("?") ? false : href === "/" || href === "/shop" ? path === href : path.startsWith(href));
 
   return (
     <header className="sticky top-0 z-[1000] border-b border-stone-200 bg-white/90 backdrop-blur">

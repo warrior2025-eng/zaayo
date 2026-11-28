@@ -72,7 +72,7 @@ function DemoButtons() {
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-xl bg-stone-50 p-4">
+    <div className="flex h-full flex-col justify-center rounded-xl bg-stone-50 p-4">
       <p className="text-xs text-stone-500">{label}</p>
       <p className="mt-1 text-2xl font-bold tracking-tight text-stone-900 tabular-nums lg:text-3xl">{value}</p>
     </div>
@@ -176,7 +176,9 @@ export default function Home() {
     <div className="space-y-10">
       {/* Hero */}
       <section className="grid gap-4 lg:grid-cols-[1.25fr_1fr]">
-        <div className="flex flex-col justify-center gap-5 rounded-3xl border border-stone-200 bg-white p-6 sm:p-8">
+        <div className="relative overflow-hidden rounded-3xl border border-orange-100 bg-[#fffaf3] p-6 sm:p-8" data-testid="hero">
+          <div aria-hidden className="food-hero-pattern pointer-events-none absolute inset-0 opacity-40" />
+          <div className="relative flex h-full flex-col justify-center gap-5">
           <div className="flex items-center gap-2">
             <span className="text-xs font-semibold uppercase tracking-wider text-brand-dark">{t("home.eyebrow")}</span>
             <DemoBadge />
@@ -194,6 +196,7 @@ export default function Home() {
             </a>
           </div>
           {ready && !session && <DemoButtons />}
+          </div>
         </div>
 
         <Card className="flex flex-col gap-3" data-testid="home-stats">
@@ -202,7 +205,7 @@ export default function Home() {
             <DemoBadge />
           </div>
           {stats ? (
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid flex-1 grid-cols-2 grid-rows-2 gap-2">
               <Stat label={t("home.statLive")} value={String(stats.live)} />
               <Stat label={t("home.statAvgOff")} value={`${stats.avgOff}%`} />
               <Stat label={t("home.statNextDrop")} value={stats.nextDrop} />
@@ -216,7 +219,7 @@ export default function Home() {
             </div>
           )}
           {endingSoon[0] && (
-            <a href={`/bag/${endingSoon[0].id}`} className="mt-auto flex items-center justify-between gap-3 rounded-xl border border-orange-200 bg-orange-50/60 p-3 text-sm">
+            <a href={`/bag/${endingSoon[0].id}`} className="flex items-center justify-between gap-3 rounded-xl border border-orange-200 bg-orange-50/60 p-3 text-sm">
               <span className="min-w-0">
                 <span className="block text-xs text-orange-700">{t("home.endingSoon")}</span>
                 <span className="block truncate font-medium text-stone-900">{endingSoon[0].title}</span>
