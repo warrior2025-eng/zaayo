@@ -166,3 +166,17 @@ def test_migration_adds_columns_without_losing_rows(tmp_path, monkeypatch):
         assert c.execute(text("SELECT name, show_name FROM shop")).one() == ("Old shop", 0)
         assert c.execute(text("SELECT amount, fulfilment, delivery_fee FROM orders")).one() == (120, "pickup", 0)
     assert db.migrate() == []  # second run: nothing to do
+
+
+def test_demo_reset_switches_delivery_on_for_the_hostel_area(monkeypatch):
+    """Demo: customers can pick delivery right away in Garh Road; other areas stay pickup only."""
+    monkeypatch.setattr(config, "DEMO_DELIVERY_ON", True)
+    with TestClient(app) as c:
+        c.post("/demo/reset")
+        bags = c.get("/bags/nearby").json()["bags"]
+        assert all(b["delivery"] == (b["shop"]["area_name"] == "Garh Road") for b in bags)
+        garh = next(b for b in bags if b["shop"]["area_name"] == "Garh Road")
+        quote = c.get(f"/bags/{garh['id']}/fulfilment").json()
+        assert quote["delivery_available"] and any(s["joined"] == 4 for s in quote["slots"])
+        monkeypatch.setattr(config, "DEMO_DELIVERY_ON", False)
+        c.post("/demo/reset")  # leave the shared test DB pickup only

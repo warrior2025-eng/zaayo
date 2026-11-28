@@ -23,3 +23,7 @@ SLOT_CUTOFF_MINUTES = int(_num("ZAAYO_SLOT_CUTOFF_MINUTES", 60))  # cut-off = sl
 
 # NOTE: Turn delivery on for an area only once it does ~30-40 orders a day. Below that, batching is too thin
 # and per-order delivery costs more than the bag saves. Meerut pilot = pickup only (all areas off by default).
+
+# DEMO only: a demo reset switches delivery on for the hostel area (Garh Road) with its batch slots, so customers
+# can try delivery straight away. Real areas still start off. Set ZAAYO_DEMO_DELIVERY_ON=0 for a pickup-only demo.
+DEMO_DELIVERY_ON = os.getenv("ZAAYO_DEMO_DELIVERY_ON", "1") != "0"

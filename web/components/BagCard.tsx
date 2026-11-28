@@ -1,5 +1,5 @@
 "use client";
-import { BadgeCheck, Clock, EyeOff, MapPin, Package, Timer } from "lucide-react";
+import { BadgeCheck, Bike, Clock, EyeOff, MapPin, Package, Timer } from "lucide-react";
 import Link from "next/link";
 import { fmtTime, rupee } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
@@ -105,6 +105,14 @@ export default function BagCard({ bag, now, active, onHover, compact }: Props) {
         <div className="flex flex-wrap items-center gap-2">
           <FoodMark type={bag.food_type} />
           <TrustBadge score={bag.shop.trust_score} isNew={bag.shop.trust_new} />
+          {bag.delivery && (
+            <Badge tone="blue">
+              <span className="inline-flex items-center gap-1" data-testid="card-delivery">
+                <Bike className="h-3 w-3" aria-hidden />
+                {t("fulfil.badge")}
+              </span>
+            </Badge>
+          )}
         </div>
         {bag.shop.anonymous && (
           <p className="-mt-1 flex items-center gap-1 text-xs text-stone-500" data-testid="mystery-label">

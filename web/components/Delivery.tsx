@@ -113,7 +113,16 @@ export function FulfilmentPicker({
   pickupHint?: string; // Mystery Shop: "Collect at <Zaayo Point>"
 }) {
   const { t } = useI18n();
-  if (!quote || !quote.delivery_available) return null;
+  if (!quote) return null;
+  if (!quote.delivery_available)
+    return (
+      <p className="flex items-start gap-2 rounded-xl bg-stone-50 p-3 text-xs text-stone-600" data-testid="pickup-only">
+        <Store className="mt-0.5 h-4 w-4 shrink-0 text-stone-400" aria-hidden />
+        <span>
+          <span className="font-medium text-stone-800">{pickupHint || t("fulfil.pickupHint")}</span> {t("fulfil.pickupOnly")}
+        </span>
+      </p>
+    );
   const set = (p: Partial<Choice>) => onChange({ ...choice, ...p });
   const delivery = choice.mode !== "pickup";
   const openSlots = quote.slots.filter((s) => s.status !== "failed");

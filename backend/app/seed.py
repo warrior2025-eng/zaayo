@@ -247,6 +247,10 @@ def seed_all(session: Session) -> None:
     refresh_trust(session)
     # Jo bag pehle se expire hai (Day-old Bread) use turant donate karo, taaki wo kabhi "live" na dikhe
     run_auto_donate(session, now)
+    from . import config
+
+    if config.DEMO_DELIVERY_ON:  # demo: customers can try delivery in the hostel area right away
+        enable_demo_delivery(session, True)
 
 
 DEMO_PHONES = [s[0] for s in SHOPS]

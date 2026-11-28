@@ -512,6 +512,8 @@ const hinglish: Messages = {
     deliveryFee: "Delivery fee",
     total: "Total",
     partner: "Delivery partner rider service karti hai",
+    badge: "Delivery",
+    pickupOnly: "Is area me abhi delivery nahi hai, sirf pickup. Jin bags pe Delivery badge hai, unki delivery ho sakti hai.",
   },
   orderInfo: {
     yourShop: "Aapki shop",

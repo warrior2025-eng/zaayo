@@ -511,6 +511,8 @@ const en = {
     deliveryFee: "Delivery fee",
     total: "Total",
     partner: "Delivered by a partner rider service",
+    badge: "Delivery",
+    pickupOnly: "Delivery is not in this area yet, so it is pickup only. Bags with a Delivery badge can be delivered.",
   },
   orderInfo: {
     yourShop: "Your shop",

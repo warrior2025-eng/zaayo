@@ -42,6 +42,7 @@ export type Bag = {
   distance_km?: number;
   shop: ShopInfo;
   pickup_point?: ZaayoPoint | null; // Mystery Shop: collected here, never at the shop
+  delivery?: boolean; // partner delivery is on in this shop's area
 };
 
 /** Neutral partner handover spot. Mystery shops drop sealed bags here, so the customer never learns the shop. */

@@ -84,7 +84,9 @@ shop's full-price sales. So a Mystery Shop is **never** shown to the customer, b
   uses `DemoPartnerProvider`, which assigns a fake partner rider (Assigned → Picked up → Delivered).
 - Fee = base + per km (`ZAAYO_DELIVERY_BASE_FEE`=20, `ZAAYO_DELIVERY_PER_KM`=8, max `ZAAYO_DELIVERY_MAX_KM`=8 km).
 - **Feature flag per area** (`area.delivery_enabled`, off everywhere: Meerut pilot = pickup only). Switch an area on
-  only once it does about 30–40 orders a day. When it is off, checkout shows pickup only.
+  only once it does about 30–40 orders a day. When it is off, checkout shows "pickup only".
+- **Demo:** a demo reset switches delivery on for **Garh Road** (hostel area) with its two batch slots, so a customer
+  can pick delivery straight away: food cards there show a **Delivery** badge (`ZAAYO_DEMO_DELIVERY_ON=0` turns this off).
 - **Hostel / PG batch slots:** fixed delivery times. A slot confirms at `ZAAYO_SLOT_MIN_ORDERS` (5) orders
   (*"3 of 5 orders joined, slot confirms at 5"*); riders are booked when it confirms. At the cut-off (1 hour before),
   an unfilled slot fails and each customer gets what they chose at booking: switch to pickup (fee refunded) or a full

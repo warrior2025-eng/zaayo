@@ -184,6 +184,7 @@ def bag_dict(bag: Bag, shop: Shop, now: datetime, trust: dict | None = None, ori
         "next_price": p["next_price"], "started": now >= bag.pickup_start,
         "shop": shop_dict(shop, trust, reveal=reveal, area=area),
         "pickup_point": point_dict(point, area) if point else None,  # mystery shop: collect here, not at the shop
+        "delivery": bool(area and area.delivery_enabled),  # this area has partner delivery switched on
     }
     if origin:
         d["distance_km"] = public_distance(haversine_km(origin[0], origin[1], shop.lat, shop.lng), shop, reveal)
