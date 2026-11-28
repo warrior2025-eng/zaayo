@@ -1,10 +1,11 @@
 "use client";
 // Shop dashboard: "Barbadi ka Hisaab" + today's bags & orders
-import { Cloud, HandHeart, IndianRupee, Moon, Plus, QrCode, RefreshCw, Trash2, TrendingDown, Utensils, Wallet } from "lucide-react";
+import { Bike, Cloud, EyeOff, HandHeart, IndianRupee, Moon, Plus, QrCode, RefreshCw, Store, Trash2, TrendingDown, Utensils, Wallet } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import FoodMark from "@/components/FoodMark";
 import TrustBadge from "@/components/TrustBadge";
 import { Alert, Badge, Button, ButtonLink, Card, DemoBadge, LoadingCards, StatCard } from "@/components/ui";
+import DemoDeliveryPanel from "@/components/DemoDeliveryPanel";
 import { useRequireShop } from "@/components/useRequireShop";
 import { api } from "@/lib/api";
 import { fmtTime, rupee } from "@/lib/format";
@@ -60,6 +61,12 @@ export default function ShopDashboard() {
     setBusy("");
   };
 
+  const toggleName = (on: boolean) =>
+    act("name", async () => {
+      await api("/shop/settings", { body: { show_name: on }, auth: true });
+      return t(on ? "shopPrivacy.showName" : "mystery.label");
+    });
+
   const runClosing = () =>
     act("close", async () => {
       const r = await api<{ donated: number }>("/donations/run-closing", { method: "POST", auth: true });
@@ -92,7 +99,7 @@ export default function ShopDashboard() {
           <h1 className="text-2xl font-bold tracking-tight text-stone-900">{d.shop.name}</h1>
           <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-stone-500">
             <TrustBadge score={d.shop.trust_score} isNew={d.shop.trust_new} />
-            <span>{t("bag.fssai", { no: d.shop.fssai_no })}</span>
+            <span>{t("bag.fssai", { no: d.shop.fssai_no ?? "" })}</span>
             <span>· {t("trust.ratings", { n: d.shop.ratings_count })}</span>
           </div>
         </div>
@@ -100,6 +107,30 @@ export default function ShopDashboard() {
           {t("shop.addBag")}
         </ButtonLink>
       </div>
+
+      <Card className="flex items-start justify-between gap-4" data-testid="privacy-card">
+        <div className="flex items-start gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-stone-100 text-stone-600">
+            <EyeOff className="h-5 w-5" aria-hidden />
+          </span>
+          <div>
+            <p className="font-semibold text-stone-900">{t("shopPrivacy.showName")}</p>
+            <p className="text-sm text-stone-500">{t("shopPrivacy.showNameHint")}</p>
+          </div>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={!!d.shop.show_name}
+          aria-label={t("shopPrivacy.showName")}
+          onClick={() => toggleName(!d.shop.show_name)}
+          disabled={!!busy}
+          className={`relative mt-1 h-6 w-11 shrink-0 rounded-full transition ${d.shop.show_name ? "bg-brand" : "bg-stone-300"}`}
+          data-testid="show-name-toggle"
+        >
+          <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${d.shop.show_name ? "left-[22px]" : "left-0.5"}`} />
+        </button>
+      </Card>
 
       <section className="space-y-3">
         <div className="flex flex-wrap items-baseline gap-2">
@@ -171,7 +202,14 @@ export default function ShopDashboard() {
                 <p className="truncate font-medium text-stone-900">
                   #{o.id} · {o.qty} × {o.bag?.title}
                 </p>
-                <p className="flex flex-wrap items-center gap-1 text-xs text-stone-500">
+                <p className="flex flex-wrap items-center gap-1.5 text-xs" data-testid="shop-order-fulfil">
+                  <Badge tone={o.fulfilment === "delivery" ? "blue" : "neutral"}>
+                    {o.fulfilment === "delivery" ? <Bike className="h-3 w-3" aria-hidden /> : <Store className="h-3 w-3" aria-hidden />}
+                    {t(o.fulfilment === "delivery" ? "fulfil.delivery" : "fulfil.pickup")}
+                  </Badge>
+                  {o.slot && <span className="text-stone-500">{t("shopPrivacy.slotLabel", { name: `${o.slot.name} Â· ${fmtTime(o.slot.slot_at)}` })}</span>}
+                </p>
+                <p className="flex items-center gap-1 text-xs text-stone-500">
                   <Wallet className="h-3.5 w-3.5" aria-hidden />
                   {t("shop.orderLine", { time: fmtTime(o.created_at), phone: `••••${o.customer_phone.slice(-4)}`, amount: rupee(o.amount) })}
                   <span className="whitespace-nowrap font-mono">· {o.qr_token}</span>
@@ -182,6 +220,8 @@ export default function ShopDashboard() {
           ))}
         </div>
       </section>
+
+      <DemoDeliveryPanel />
     </div>
   );
 }

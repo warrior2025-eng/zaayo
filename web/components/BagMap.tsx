@@ -1,13 +1,14 @@
 "use client";
 // OpenStreetMap via react-leaflet. Loaded only in the browser (dynamic import with ssr:false in the page).
-// Shops get brand-coloured pin markers (DivIcon with inline SVG); the popup shows the shop name and prices.
+// Public shops get brand-coloured pins. Mystery Shops get an approximate area circle (exact spot only after booking).
 import "leaflet/dist/leaflet.css";
 import L from "leaflet";
 import Link from "next/link";
 import { useEffect, useMemo } from "react";
-import { CircleMarker, MapContainer, Marker, Popup, TileLayer, Tooltip, useMap } from "react-leaflet";
+import { Circle, CircleMarker, MapContainer, Marker, Popup, TileLayer, Tooltip, useMap } from "react-leaflet";
 import { rupee } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
+import { shopArea, shopTitle } from "@/lib/shop";
 import type { Bag } from "@/lib/types";
 
 function pinIcon(color: string, label: string) {
@@ -54,18 +55,16 @@ export default function BagMap({ bags, center, activeId, onSelect, className = "
         const shop = list[0].shop;
         const active = list.some((b) => b.id === activeId);
         const cheapest = Math.min(...list.map((b) => b.current_price));
-        return (
-          <Marker
-            key={shop.id} // stable key: a new key would remount the marker and close its popup
-            position={[shop.lat, shop.lng]}
-            icon={pinIcon(active ? "#f97316" : "#16a34a", "₹")}
-            zIndexOffset={active ? 1000 : 0}
-            title={shop.name}
-            eventHandlers={{ click: () => onSelect?.(list[0].id) }}
-          >
+        const title = shopTitle(shop, t);
+        const popup = (
             <Popup>
               <div className="min-w-[180px] text-sm">
-                <p className="font-semibold text-stone-900">{shop.name}</p>
+                <p className="font-semibold text-stone-900">{title}</p>
+                {shop.approx && (
+                  <p className="text-xs text-stone-500">
+                    {shopArea(shop, t)} · {t("mystery.approx")}
+                  </p>
+                )}
                 <p className="text-xs text-stone-500">
                   {t("map.from", { price: rupee(cheapest) })} · {t("map.bags", { n: list.length })}
                 </p>
@@ -81,6 +80,31 @@ export default function BagMap({ bags, center, activeId, onSelect, className = "
                 </ul>
               </div>
             </Popup>
+        );
+        // Mystery Shop: approximate area circle, no exact pin
+        if (shop.approx) {
+          return (
+            <Circle
+              key={shop.id}
+              center={[shop.lat, shop.lng]}
+              radius={450}
+              pathOptions={{ color: active ? "#f97316" : "#16a34a", weight: 2, fillColor: active ? "#f97316" : "#16a34a", fillOpacity: 0.18 }}
+              eventHandlers={{ click: () => onSelect?.(list[0].id) }}
+            >
+              {popup}
+            </Circle>
+          );
+        }
+        return (
+          <Marker
+            key={shop.id} // stable key: a new key would remount the marker and close its popup
+            position={[shop.lat, shop.lng]}
+            icon={pinIcon(active ? "#f97316" : "#16a34a", "₹")}
+            zIndexOffset={active ? 1000 : 0}
+            title={title}
+            eventHandlers={{ click: () => onSelect?.(list[0].id) }}
+          >
+            {popup}
           </Marker>
         );
       })}

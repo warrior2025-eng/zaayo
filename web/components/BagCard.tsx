@@ -1,8 +1,9 @@
 "use client";
-import { Clock, MapPin, Package, Timer } from "lucide-react";
+import { BadgeCheck, Clock, EyeOff, MapPin, Package, Timer } from "lucide-react";
 import Link from "next/link";
 import { fmtTime, rupee } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
+import { shopArea, shopTitle } from "@/lib/shop";
 import type { Bag } from "@/lib/types";
 import { formatDuration } from "@/lib/useNow";
 import FoodMark from "./FoodMark";
@@ -38,7 +39,7 @@ export default function BagCard({ bag, now, active, onHover, compact }: Props) {
       >
         <div className="flex items-center gap-2 text-xs text-stone-500">
           <ShopTypeIcon type={bag.shop.type} className="h-4 w-4" />
-          <span className="truncate">{bag.shop.name}</span>
+          <span className="truncate">{shopTitle(bag.shop, t)}</span>
         </div>
         <p className="mt-1 line-clamp-1 font-semibold text-stone-900">{bag.title}</p>
         <div className="mt-2 flex items-baseline gap-2">
@@ -71,9 +72,17 @@ export default function BagCard({ bag, now, active, onHover, compact }: Props) {
           <ShopTypeIcon type={bag.shop.type} />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium text-stone-800">{bag.shop.name}</p>
-          <p className="truncate text-[11px] text-stone-500">
-            {t(`shopType.${bag.shop.type}`)} · {t("bag.fssai", { no: bag.shop.fssai_no })}
+          <p className="truncate text-sm font-medium text-stone-800" data-testid="card-shop">
+            {shopTitle(bag.shop, t)}
+          </p>
+          <p className="flex items-center gap-1 truncate text-[11px] text-stone-500">
+            {shopArea(bag.shop, t)}
+            {bag.shop.fssai_verified && (
+              <span className="inline-flex items-center gap-0.5 text-green-700">
+                · <BadgeCheck className="h-3 w-3" aria-hidden />
+                {t("mystery.fssaiVerified")}
+              </span>
+            )}
           </p>
         </div>
         {bag.distance_km !== undefined && (
@@ -97,6 +106,12 @@ export default function BagCard({ bag, now, active, onHover, compact }: Props) {
           <FoodMark type={bag.food_type} />
           <TrustBadge score={bag.shop.trust_score} isNew={bag.shop.trust_new} />
         </div>
+        {bag.shop.anonymous && (
+          <p className="-mt-1 flex items-center gap-1 text-xs text-stone-500" data-testid="mystery-label">
+            <EyeOff className="h-3.5 w-3.5" aria-hidden />
+            {t("mystery.label")}
+          </p>
+        )}
 
         <div className="flex items-end justify-between gap-2">
           <div>

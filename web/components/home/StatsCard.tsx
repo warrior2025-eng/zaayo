@@ -5,9 +5,15 @@ import Link from "next/link";
 import { fmtTime, rupee } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import type { Bag } from "@/lib/types";
+import { shopTitle } from "@/lib/shop";
 import { formatDuration } from "@/lib/useNow";
 
-export type Nearest = { distance_km: number; shop_name: string; lat: number; lng: number; bag_id: number } | null;
+export type Nearest = { distance_km: number; shop_name: string | null; shop_type: string; area_name: string | null; lat: number; lng: number; bag_id: number } | null;
+
+export function nearestLabel(n: NonNullable<Nearest>, t: (k: string, p?: Record<string, string | number>) => string) {
+  const title = shopTitle({ name: n.shop_name, type: n.shop_type }, t);
+  return n.area_name && !n.shop_name ? `${title} (${n.area_name})` : title;
+}
 
 function Stat({ icon: Icon, label, value }: { icon: LucideIcon; label: string; value: string }) {
   return (
@@ -68,7 +74,7 @@ export default function StatsCard({ bags, nearest, radius, now, area, onGoTo }: 
           </span>
           <p className="text-lg font-semibold">{t("home.statsEmptyTitle", { km: radius })}</p>
           <p className="text-sm text-green-100">
-            {nearest ? t("home.statsEmptyNearest", { shop: nearest.shop_name, km: Math.round(nearest.distance_km) }) : t("home.statsEmptyNone")}
+            {nearest ? t("home.statsEmptyNearest", { shop: nearestLabel(nearest, t), km: Math.round(nearest.distance_km) }) : t("home.statsEmptyNone")}
           </p>
           {nearest && (
             <button

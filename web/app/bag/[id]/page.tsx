@@ -1,17 +1,23 @@
 "use client";
-// Bag detail -> choose qty -> mock UPI (DEMO) -> order + QR
-import { ChevronLeft, Clock, Info, MapPin, Minus, Package, Plus, ShoppingBag, Wallet } from "lucide-react";
+// Bag detail -> qty -> pickup or delivery -> mock UPI (DEMO) -> order + QR.
+// Mystery Shops: only category, area, distance, trust, FSSAI-verified badge here; name/address after payment.
+import { BadgeCheck, ChevronLeft, Clock, EyeOff, Info, MapPin, Minus, Package, Plus, ShoppingBag, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { type Choice, FulfilmentPicker, MoneyBreakdown, feeFor } from "@/components/Delivery";
 import FoodMark from "@/components/FoodMark";
+import ShopTypeIcon from "@/components/ShopTypeIcon";
 import TrustBadge from "@/components/TrustBadge";
 import { Alert, Badge, Button, Card, DemoBadge, LoadingCards } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useSession } from "@/lib/auth";
 import { fmtTime, rupee } from "@/lib/format";
 import { useErrorText, useI18n } from "@/lib/i18n";
-import type { Bag, Order } from "@/lib/types";
+import { shopArea, shopTitle } from "@/lib/shop";
+import type { Bag, FulfilmentQuote, Order } from "@/lib/types";
+
+const EMPTY: Choice = { mode: "pickup", address: "", room: "", slotId: null, fallback: "pickup", coords: null };
 
 export default function BagPage() {
   const { id } = useParams<{ id: string }>();
@@ -20,6 +26,8 @@ export default function BagPage() {
   const router = useRouter();
   const [session, ready] = useSession();
   const [bag, setBag] = useState<Bag | null>(null);
+  const [quote, setQuote] = useState<FulfilmentQuote | null>(null);
+  const [choice, setChoice] = useState<Choice>(EMPTY);
   const [error, setError] = useState("");
   const [qty, setQty] = useState(1);
   const [payOpen, setPayOpen] = useState(false);
@@ -34,13 +42,27 @@ export default function BagPage() {
       .catch((e) => setError(errText(e)));
   }, [id, errText]);
 
+  const loadQuote = useCallback(
+    (coords: { lat: number; lng: number } | null) => {
+      const q = coords ? `?lat=${coords.lat}&lng=${coords.lng}` : "";
+      api<FulfilmentQuote>(`/bags/${id}/fulfilment${q}`)
+        .then((d) => {
+          setQuote(d);
+          // pre-select the first open slot so the progress is visible right away
+          if (d.delivery_available) setChoice((c) => (c.slotId || !d.slots.length ? c : { ...c, slotId: d.slots[0].id }));
+        })
+        .catch(() => setQuote({ delivery_available: false }));
+    },
+    [id],
+  );
+
   useEffect(() => {
     load();
+    loadQuote(null);
     const iv = setInterval(load, 30000);
     return () => clearInterval(iv);
-  }, [load]);
+  }, [load, loadQuote]);
 
-  // Close the payment sheet with Escape
   useEffect(() => {
     if (!payOpen) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && !paying && setPayOpen(false);
@@ -53,8 +75,21 @@ export default function BagPage() {
 
   const available = bag.status === "live" && bag.qty_left > 0 && new Date(bag.pickup_end) > new Date();
   const maxQty = Math.min(bag.qty_left, 5);
-  const total = bag.current_price * qty;
+  const bagTotal = bag.current_price * qty;
+  const fee = feeFor(quote, choice);
   const saved = (bag.original_value - bag.current_price) * qty;
+  const shop = bag.shop;
+
+  const locate = () =>
+    navigator.geolocation?.getCurrentPosition(
+      (p) => {
+        const coords = { lat: p.coords.latitude, lng: p.coords.longitude };
+        setChoice((c) => ({ ...c, coords }));
+        loadQuote(coords);
+      },
+      () => setError(t("home.locationDenied")),
+      { timeout: 8000 },
+    );
 
   const startBooking = () => {
     if (!ready) return;
@@ -62,6 +97,8 @@ export default function BagPage() {
       router.push(`/login?role=customer&next=/bag/${bag.id}`);
       return;
     }
+    setError("");
+    if (choice.mode === "direct" && choice.address.trim().length < 5) return setError(t("errors.address_required"));
     setPayOpen(true);
   };
 
@@ -69,13 +106,27 @@ export default function BagPage() {
     setPaying(true);
     await new Promise((r) => setTimeout(r, 1000)); // feels like a UPI app (demo)
     try {
-      const o = await api<Order>("/orders", { body: { bag_id: bag.id, qty, customer_phone: session!.phone } });
+      const delivery = choice.mode !== "pickup";
+      const o = await api<Order>("/orders", {
+        body: {
+          bag_id: bag.id,
+          qty,
+          customer_phone: session!.phone,
+          fulfilment: delivery ? "delivery" : "pickup",
+          address: choice.mode === "slot" ? choice.room : choice.mode === "direct" ? choice.address : undefined,
+          lat: choice.mode === "direct" ? choice.coords?.lat : undefined,
+          lng: choice.mode === "direct" ? choice.coords?.lng : undefined,
+          slot_id: choice.mode === "slot" ? choice.slotId : undefined,
+          slot_fallback: choice.mode === "slot" ? choice.fallback : undefined,
+        },
+      });
       router.push(`/order/${o.id}?new=1`);
     } catch (e) {
       setError(errText(e));
       setPaying(false);
       setPayOpen(false);
       load();
+      loadQuote(choice.coords);
     }
   };
 
@@ -90,11 +141,18 @@ export default function BagPage() {
 
       <Card className="space-y-4">
         <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-sm text-stone-500">{bag.shop.name}</p>
-            <h1 className="text-xl font-bold tracking-tight text-stone-900" data-testid="bag-name">
-              {bag.title}
-            </h1>
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-stone-100 text-stone-700">
+              <ShopTypeIcon type={shop.type} />
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-sm text-stone-500" data-testid="bag-shop">
+                {shopTitle(shop, t)}
+              </p>
+              <h1 className="text-xl font-bold tracking-tight text-stone-900" data-testid="bag-name">
+                {bag.title}
+              </h1>
+            </div>
           </div>
           <Badge tone="orange" className="!text-sm !font-semibold">
             {t("bag.off", { n: bag.effective_off })}
@@ -102,14 +160,29 @@ export default function BagPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <FoodMark type={bag.food_type} />
-          <TrustBadge score={bag.shop.trust_score} isNew={bag.shop.trust_new} />
-          <span className="text-xs text-stone-500">{t("bag.fssai", { no: bag.shop.fssai_no })}</span>
+          <TrustBadge score={shop.trust_score} isNew={shop.trust_new} />
+          {shop.fssai_verified && (
+            <Badge tone="green">
+              <BadgeCheck className="h-3 w-3" aria-hidden />
+              {shop.fssai_no ? t("bag.fssai", { no: shop.fssai_no }) : t("mystery.fssaiVerified")}
+            </Badge>
+          )}
           <DemoBadge />
         </div>
-        <p className="flex items-start gap-1.5 text-sm text-stone-600">
-          <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-stone-400" aria-hidden />
-          {bag.shop.address}
-        </p>
+        {shop.anonymous ? (
+          <div className="flex items-start gap-2 rounded-xl bg-stone-50 p-3 text-sm text-stone-600" data-testid="mystery-note">
+            <EyeOff className="mt-0.5 h-4 w-4 shrink-0 text-stone-400" aria-hidden />
+            <span>
+              <span className="font-medium text-stone-800">{t("mystery.label")}</span>{" "}
+              {shopArea(shop, t)} · {t("mystery.approx")}
+            </span>
+          </div>
+        ) : (
+          <p className="flex items-start gap-1.5 text-sm text-stone-600">
+            <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-stone-400" aria-hidden />
+            {shop.address}
+          </p>
+        )}
 
         <div className="grid grid-cols-3 divide-x divide-stone-200 rounded-xl bg-stone-50 py-3 text-center text-xs">
           <div className="px-2">
@@ -158,16 +231,25 @@ export default function BagPage() {
                 <Button variant="secondary" size="sm" className="!w-9 !px-0" onClick={() => setQty(Math.min(maxQty, qty + 1))} aria-label={t("bag.more")} icon={Plus} data-testid="qty-plus" />
               </div>
             </div>
-            <div className="flex flex-wrap items-end justify-between gap-3 border-t border-stone-100 pt-4">
-              <div>
-                <p className="text-3xl font-bold tracking-tight text-brand-dark tabular-nums">{rupee(total)}</p>
+
+            <FulfilmentPicker quote={quote} choice={choice} onChange={setChoice} onLocate={locate} />
+
+            <div className="space-y-3 border-t border-stone-100 pt-4">
+              <MoneyBreakdown bag={bagTotal} fee={fee} />
+              <div className="flex flex-wrap items-end justify-between gap-3">
                 <p className="text-xs text-stone-500">
                   <span className="line-through">{rupee(bag.original_value * qty)}</span> · {t("bag.youSave", { amount: rupee(saved) })}
                 </p>
+                <Button
+                  variant="accent"
+                  size="lg"
+                  onClick={startBooking}
+                  disabled={choice.mode === "slot" && !choice.slotId}
+                  data-testid="book"
+                >
+                  {t("bag.book")}
+                </Button>
               </div>
-              <Button variant="accent" size="lg" onClick={startBooking} data-testid="book">
-                {t("bag.book")}
-              </Button>
             </div>
           </>
         ) : (
@@ -194,14 +276,17 @@ export default function BagPage() {
               </h2>
               <Badge tone="orange">{t("pay.demo")}</Badge>
             </div>
-            <div className="rounded-2xl bg-stone-50 p-4 text-center">
-              <p className="text-xs text-stone-500">{t("pay.payTo")}</p>
-              <p className="mt-1 text-4xl font-bold tracking-tight tabular-nums">{rupee(total)}</p>
-              <p className="mt-1 text-xs text-stone-500">{t("pay.items", { qty, title: bag.title })}</p>
+            <div className="space-y-3 rounded-2xl bg-stone-50 p-4">
+              <div className="text-center">
+                <p className="text-xs text-stone-500">{t("pay.payTo")}</p>
+                <p className="mt-1 text-4xl font-bold tracking-tight tabular-nums">{rupee(bagTotal + fee)}</p>
+                <p className="mt-1 text-xs text-stone-500">{t("pay.items", { qty, title: bag.title })}</p>
+              </div>
+              <MoneyBreakdown bag={bagTotal} fee={fee} />
             </div>
             <p className="mt-3 rounded-lg bg-amber-50 p-2 text-center text-xs text-amber-900">{t("pay.note")}</p>
             <Button className="mt-4 w-full" size="lg" onClick={pay} loading={paying} data-testid="pay">
-              {paying ? t("pay.paying") : t("pay.pay", { amount: rupee(total) })}
+              {paying ? t("pay.paying") : t("pay.pay", { amount: rupee(bagTotal + fee) })}
             </Button>
             <Button variant="ghost" className="mt-1 w-full" onClick={() => setPayOpen(false)} disabled={paying}>
               {t("common.cancel")}

@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { fmtTime, rupee } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
+import { shopTitle } from "@/lib/shop";
 import type { TickerItem } from "@/lib/types";
 
 export default function Ticker() {
@@ -40,7 +41,7 @@ export default function Ticker() {
           {row.map((it, i) => (
             <Link key={i} href={`/bag/${it.bag_id}`} className="flex items-center gap-2" tabIndex={i >= items.length ? -1 : 0}>
               <span className="font-semibold text-stone-900">{it.item}</span>
-              <span className="text-stone-400">{it.shop}</span>
+              <span className="text-stone-400">{it.shop || `${shopTitle({ name: null, type: it.shop_type }, t)}${it.area_name ? ` · ${it.area_name}` : ""}`}</span>
               <span className={`inline-flex items-center gap-0.5 font-semibold ${it.trend === "up" ? "text-brand-dark" : "text-orange-600"}`}>
                 {it.trend === "up" ? (
                   <ArrowUpRight className="h-3.5 w-3.5" aria-label={t("ticker.rising")} />

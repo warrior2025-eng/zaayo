@@ -10,7 +10,7 @@ import { FoodIcon } from "@/components/FoodMark";
 import ImpactBand from "@/components/home/ImpactBand";
 import { Faq, ShopCta, TrustGrid } from "@/components/home/InfoSections";
 import ShopsRow, { type ShopRow } from "@/components/home/ShopsRow";
-import StatsCard, { type Nearest } from "@/components/home/StatsCard";
+import StatsCard, { nearestLabel, type Nearest } from "@/components/home/StatsCard";
 import Ticker from "@/components/Ticker";
 import { Alert, Button, Card, DemoBadge, EmptyState, Skeleton, SkeletonCard, buttonClass } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -325,7 +325,7 @@ export default function Home() {
             <EmptyState
               icon={SearchX}
               title={allBags?.length ? t("home.empty") : t("home.statsEmptyTitle", { km: radius })}
-              body={!allBags?.length && nearest ? t("home.statsEmptyNearest", { shop: nearest.shop_name, km: Math.round(nearest.distance_km) }) : undefined}
+              body={!allBags?.length && nearest ? t("home.statsEmptyNearest", { shop: nearestLabel(nearest, t), km: Math.round(nearest.distance_km) }) : undefined}
               action={
                 !allBags?.length && nearest ? (
                   <Button variant="secondary" onClick={() => moveTo(nearest.lat, nearest.lng, false)}>

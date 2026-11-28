@@ -1,16 +1,21 @@
 export type ShopInfo = {
   id: number;
-  name: string;
+  name: string | null; // null for Mystery Shops before payment
   type: string;
-  address: string;
-  lat: number;
+  address: string | null;
+  lat: number; // approximate (rounded) for Mystery Shops
   lng: number;
-  fssai_no: string;
+  fssai_no: string | null;
+  fssai_verified: boolean;
   food_type: string;
-  donate_route: string;
+  donate_route?: string;
   trust_score: number;
   trust_new: boolean;
   ratings_count: number;
+  area_name: string | null;
+  anonymous: boolean;
+  approx: boolean;
+  show_name?: boolean;
 };
 
 export type Bag = {
@@ -37,6 +42,20 @@ export type Bag = {
   shop: ShopInfo;
 };
 
+export type Slot = {
+  id: number;
+  name: string;
+  address: string;
+  slot_at: string;
+  cutoff_at: string;
+  min_orders: number;
+  joined: number;
+  status: "open" | "confirmed" | "failed";
+  fee?: number;
+};
+
+export type Rider = { provider: string; ref: string; name: string; phone: string; status: "assigned" | "picked_up" | "delivered"; updated_at: string };
+
 export type Order = {
   id: number;
   bag_id: number;
@@ -50,17 +69,41 @@ export type Order = {
   on_time: boolean | null;
   created_at: string;
   picked_at: string | null;
+  fulfilment: "pickup" | "delivery";
+  bag_amount: number;
+  delivery_fee: number;
+  commission: number;
+  delivery_address: string | null;
+  slot_fallback: "pickup" | "refund" | null;
+  slot: Slot | null;
+  rider: Rider | null;
   bag?: { id: number; title: string; food_type: string; pickup_start: string; pickup_end: string; packed_at: string; status: string };
-  shop?: { id: number; name: string; address: string; fssai_no: string };
+  shop?: { id: number; name: string; address: string; fssai_no: string; lat: number; lng: number; type: string };
 };
 
 export type TickerItem = {
   bag_id: number;
   item: string;
-  shop: string;
+  shop: string | null; // null = Mystery Shop
+  shop_type: string;
+  area_name: string | null;
   off: number;
   price: number;
   original: number;
   trend: "up" | "flat";
   next_drop_at: string | null;
 };
+
+export type FulfilmentQuote =
+  | { delivery_available: false }
+  | {
+      delivery_available: true;
+      area_name: string;
+      distance_km: number;
+      max_km: number;
+      in_range: boolean;
+      fee: number;
+      base_fee: number;
+      per_km: number;
+      slots: Slot[];
+    };

@@ -4,6 +4,7 @@ import { MapPin } from "lucide-react";
 import Link from "next/link";
 import { rupee } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
+import { shopArea, shopTitle } from "@/lib/shop";
 import type { ShopInfo } from "@/lib/types";
 import ShopTypeIcon from "../ShopTypeIcon";
 import TrustBadge from "../TrustBadge";
@@ -31,8 +32,10 @@ export default function ShopsRow({ shops }: { shops: ShopRow[] | null }) {
                     <ShopTypeIcon type={s.type} />
                   </span>
                   <div className="min-w-0">
-                    <p className="truncate font-semibold text-stone-900">{s.name}</p>
-                    <p className="truncate text-xs text-stone-500">{t(`shopType.${s.type}`)}</p>
+                    <p className="truncate font-semibold text-stone-900">{shopTitle(s, t)}</p>
+                    <p className="truncate text-xs text-stone-500">
+                      {t(`shopType.${s.type}`)} · {shopArea(s, t)}
+                    </p>
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">

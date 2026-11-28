@@ -75,7 +75,7 @@ export default function OrdersPage() {
 
   const load = useCallback(() => {
     if (!session || session.role !== "customer") return;
-    api<{ orders: Order[] }>(`/orders?phone=${session.phone}`)
+    api<{ orders: Order[] }>("/orders", { auth: true })
       .then((d) => setOrders(d.orders))
       .catch((e) => setError(errText(e)));
   }, [session, errText]);
@@ -123,7 +123,15 @@ export default function OrdersPage() {
               <p className="font-semibold text-stone-900">
                 {o.qty} × {o.bag?.title}
               </p>
-              <p className="text-sm text-stone-600">{rupee(o.amount)}</p>
+              <p className="text-sm text-stone-600">
+                {rupee(o.amount)}
+                {o.delivery_fee > 0 && <span className="text-xs text-stone-500"> ({t("fulfil.deliveryFee")} {rupee(o.delivery_fee)})</span>}
+              </p>
+              <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-stone-500" data-testid="order-fulfil">
+                <Badge tone={o.fulfilment === "delivery" ? "blue" : "neutral"}>{t(o.fulfilment === "delivery" ? "fulfil.delivery" : "fulfil.pickup")}</Badge>
+                {o.slot && <span>{o.slot.name} · {o.slot.status === "open" ? t("fulfil.slotProgress", { joined: o.slot.joined, min: o.slot.min_orders }) : t(o.slot.status === "confirmed" ? "fulfil.slotConfirmed" : "fulfil.slotFailed")}</span>}
+                {o.rider && <span>· {t("orderInfo.riderTitle")}: {t(o.rider.status === "assigned" ? "orderInfo.riderAssigned" : o.rider.status === "picked_up" ? "orderInfo.riderPicked" : "orderInfo.riderDelivered")}</span>}
+              </p>
             </div>
             <Badge tone={o.status === "picked" ? "green" : o.status === "refunded" ? "red" : "amber"}>{t(`status.${o.status}`)}</Badge>
           </div>

@@ -38,7 +38,7 @@ export default function RegisterShopPage() {
   const { t } = useI18n();
   const errText = useErrorText();
   const router = useRouter();
-  const [f, setF] = useState({ name: "", type: "bakery" as (typeof SHOP_TYPES)[number], address: "", fssai_no: "", food_type: "veg" as (typeof FOOD_TYPE_KEYS)[number], donate_route: "ngo" as "ngo" | "animal_feed", phone: "", otp: "" });
+  const [f, setF] = useState({ name: "", type: "bakery" as (typeof SHOP_TYPES)[number], address: "", fssai_no: "", food_type: "veg" as (typeof FOOD_TYPE_KEYS)[number], donate_route: "ngo" as "ngo" | "animal_feed", show_name: false, phone: "", otp: "" });
   const [pos, setPos] = useState<{ lat: number; lng: number } | null>(null);
   const [otpSent, setOtpSent] = useState(false);
   const [error, setError] = useState("");
@@ -105,6 +105,13 @@ export default function RegisterShopPage() {
           <Field label={t("register.donateRoute")}>
             <Choice value={f.donate_route} options={["ngo", "animal_feed"] as const} onChange={(v) => set("donate_route", v)} render={(v) => t(v === "ngo" ? "register.routeNgo" : "register.routeAnimal")} />
           </Field>
+          <label className="flex items-start gap-3 rounded-xl border border-stone-200 p-3">
+            <input type="checkbox" checked={f.show_name} onChange={(e) => set("show_name", e.target.checked)} className="mt-1 h-4 w-4 accent-green-600" data-testid="reg-show-name" />
+            <span>
+              <span className="block text-sm font-medium text-stone-800">{t("shopPrivacy.showName")}</span>
+              <span className="block text-xs text-stone-500">{t("shopPrivacy.showNameHint")}</span>
+            </span>
+          </label>
           <Field label={t("login.phone")} htmlFor="phone">
             <Input id="phone" inputMode="numeric" value={f.phone} onChange={(e) => set("phone", e.target.value)} disabled={otpSent} data-testid="reg-phone" />
           </Field>
