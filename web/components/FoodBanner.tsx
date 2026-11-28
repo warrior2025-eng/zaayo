@@ -1,5 +1,6 @@
 // Colourful food header for bag cards: a gradient per shop type with a scattered pattern of food icons.
 // Text never sits on the busy part: a dark fade at the bottom and solid pills keep it readable.
+import FoodArt from "./FoodArt";
 import {
   CakeSlice,
   Candy,
@@ -69,7 +70,6 @@ export default function FoodBanner({
       size: 16 + Math.round(r() * 10),
     };
   });
-  const Hero = theme.hero;
   return (
     <div className={`relative overflow-hidden bg-gradient-to-br ${theme.bg} ${className}`} data-testid="food-banner">
       <div aria-hidden className="pointer-events-none absolute inset-0">
@@ -81,11 +81,19 @@ export default function FoodBanner({
             strokeWidth={1.75}
           />
         ))}
-        <Hero className="absolute -bottom-4 -right-3 h-24 w-24 rotate-[-12deg] text-white/35" strokeWidth={1.5} />
-        {/* soft light top-left + dark fade at the bottom, so white text stays readable */}
+        {/* soft light + a warm glow behind the dish */}
         <div className="absolute inset-0 bg-gradient-to-br from-white/20 via-transparent to-transparent" />
+        <div className="absolute -right-6 top-1/2 h-40 w-40 -translate-y-1/2 rounded-full bg-white/25 blur-2xl" />
+        <FoodArt type={type} className="absolute bottom-0 right-1 h-[92%] max-w-[58%]" />
+        {/* text sits on the left: dark fade from the left and the bottom keeps white text readable */}
         {children ? (
-          <div className="absolute inset-x-0 bottom-0 h-3/4 bg-gradient-to-t from-black/70 via-black/35 to-transparent" />
+          <>
+            <div className="absolute inset-y-0 left-0 w-2/3 bg-gradient-to-r from-black/60 via-black/25 to-transparent" />
+            <div
+              className="absolute bottom-0 left-0 h-3/5 w-3/4 bg-gradient-to-t from-black/45 to-transparent"
+              style={{ maskImage: "linear-gradient(to right, black 40%, transparent)", WebkitMaskImage: "linear-gradient(to right, black 40%, transparent)" }}
+            />
+          </>
         ) : (
           <div className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-black/15 to-transparent" />
         )}

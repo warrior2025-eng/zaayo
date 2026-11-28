@@ -38,15 +38,15 @@ export default function BagCard({ bag, now, active, onHover, compact }: Props) {
         data-testid="featured-card"
         className="flex w-64 shrink-0 snap-start flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white transition hover:border-stone-300 hover:shadow-md"
       >
-        <FoodBanner type={bag.shop.type} seed={bag.id} className="h-20">
-          <div className="flex h-full items-end justify-between gap-2 p-2.5">
-            <span className="flex min-w-0 items-center gap-1.5 text-xs font-semibold text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.6)]">
+        <FoodBanner type={bag.shop.type} seed={bag.id} className="h-24">
+          <div className="flex h-full max-w-[62%] flex-col items-start justify-between p-2.5">
+            <span className="rounded-full bg-white px-2 py-0.5 text-xs font-bold text-orange-700 shadow-sm">{t("bag.off", { n: bag.effective_off })}</span>
+            <span className="flex min-w-0 max-w-full items-center gap-1.5 text-xs font-semibold text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.6)]">
               <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-white text-stone-700">
                 <ShopTypeIcon type={bag.shop.type} className="h-3.5 w-3.5" />
               </span>
               <span className="truncate">{shopTitle(bag.shop, t)}</span>
             </span>
-            <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-xs font-bold text-orange-700 shadow-sm">{t("bag.off", { n: bag.effective_off })}</span>
           </div>
         </FoodBanner>
         <div className="p-4 pt-3">
@@ -85,7 +85,7 @@ export default function BagCard({ bag, now, active, onHover, compact }: Props) {
               </span>
             )}
           </div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex max-w-[68%] items-center gap-2.5">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-stone-700 shadow-sm">
               <ShopTypeIcon type={bag.shop.type} />
             </span>
