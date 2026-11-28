@@ -33,7 +33,11 @@ English (default), **Hinglish** and **Hindi**. Switch from the language menu in 
   **Ending soon** carousel, full-width OpenStreetMap with shop pins (popup: shop + prices; on phones a List/Map toggle),
   bag grid with sort (nearest / biggest discount / ending soon / lowest price), filters (All / Veg / Jain / Egg / Non-veg),
   a price-drop timeline and live countdown on every card, real distances from your location or the Meerut centre,
-  skeleton cards while the server wakes up, **Try demo** (one-click demo shop / demo customer).
+  a radius picker (5–100 km), skeleton cards while the server wakes up, **Try demo** (one-click demo shop / demo customer).
+  Further down: **Impact so far** (totals from the database), **Biggest drops right now**, **Shops on Zaayo near you**,
+  how it works, a for-shops banner, **Safe and trusted**, and an FAQ. With "My location" the area name comes from
+  BigDataCloud's free reverse geocoding; if no bag is within the radius, the page shows the nearest one and a
+  "Show bags there" button.
 - **Booking** `/bag/[id]`: quantity → mock UPI ("Demo payment", the only mocked part) → big QR + order id.
 - **My orders** `/orders`: QR for open orders, **cancel before pickup** (demo refund, bag goes back on sale),
   rating after pickup (feeds the Trust Score). Refreshes on its own when the shop verifies.
