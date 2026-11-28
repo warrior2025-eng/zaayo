@@ -20,6 +20,9 @@ def hhmm(iso_str):
     ("egg puff ke 4 bag ninyanave rupaye 7 baje se 9 baje tak", 4, 99, "21:00", "egg", "19:00"),
     ("chicken roll do bag sau rupaye sadhe nau baje tak", 2, 100, "21:30", "nonveg", None),
     ("आज 5 बैग 99 रुपये 9 बजे तक वेज", 5, 99, "21:00", "veg", None),
+    ("5 bags at 99 rupees until 9 pm, veg", 5, 99, "21:00", "veg", None),
+    ("three bags of sweets for 150 rs from 7 pm to 10 pm", 3, 150, "22:00", "veg", "19:00"),
+    ("four egg puff bags 80 rupees by 9", 4, 80, "21:00", "egg", None),
 ])
 def test_voice_parser(text, qty, price, end, food, start):
     d = parse_rule(text, NOW)

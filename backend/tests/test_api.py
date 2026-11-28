@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 
 from app.main import MEERUT, app
 
-SHOP = {"Authorization": "Bearer demo-shop-1"}
+SHOP = {"Authorization": "Bearer demo-shop-9000000001"}
 
 
 @pytest.fixture(scope="module")

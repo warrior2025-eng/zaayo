@@ -12,7 +12,8 @@ import secrets
 from datetime import date, datetime, time, timedelta
 
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session, SQLModel, select
+from sqlalchemy import delete, or_
+from sqlmodel import Session, select
 
 from .db import BACKEND_DIR, engine
 from .models import NGO, Bag, Donation, Order, SalesHistory, Shop
@@ -28,7 +29,7 @@ DEMO_CUSTOMER_PHONE = "9000000002"
 SHOPS = [
     # phone, name, type, address, lat, lng, food_type, donate_route
     ("9000000001", "Demo Sharma Bakery", "bakery", "Demo address, Abu Lane, Meerut", 28.9902, 77.7123, "egg", "ngo"),
-    ("9000000011", "Demo Gupta Mithai Bhandar", "mithai", "Demo address, Begum Bridge, Meerut", 28.9930, 77.7020, "veg", "ngo"),
+    ("9000000011", "Demo Gupta Sweets", "mithai", "Demo address, Begum Bridge, Meerut", 28.9930, 77.7020, "veg", "ngo"),
     ("9000000012", "Demo Chai Point Cafe", "cafe", "Demo address, Shastri Nagar, Meerut", 28.9790, 77.7150, "veg", "ngo"),
     ("9000000013", "Demo College Canteen", "canteen", "Demo address, Garh Road, Meerut", 28.9700, 77.7000, "nonveg", "ngo"),
     ("9000000014", "Demo Jain Sweets", "mithai", "Demo address, Sadar Bazaar, Meerut", 28.9890, 77.6950, "jain", "ngo"),
@@ -36,10 +37,10 @@ SHOPS = [
 ]
 
 NGOS = [
-    ("Demo Roti Bank Meerut", 28.9800, 77.7100, "ngo"),
-    ("Demo Seva Sadan NGO", 28.9950, 77.6990, "ngo"),
-    ("Demo Annadaan Trust", 28.9700, 77.7200, "ngo"),
-    ("Demo Kamdhenu Gaushala", 29.0000, 77.7300, "animal_feed"),
+    ("Demo Meerut Food Bank", 28.9800, 77.7100, "ngo"),
+    ("Demo Helping Hands NGO", 28.9950, 77.6990, "ngo"),
+    ("Demo Community Kitchen Trust", 28.9700, 77.7200, "ngo"),
+    ("Demo Cow Shelter", 29.0000, 77.7300, "animal_feed"),
 ]
 
 # (shop_index, title, food_type, original, min_price, qty, start_offset_min, end_offset_min, packed_before_start_min)
@@ -47,13 +48,13 @@ NGOS = [
 LIVE_BAGS = [
     (0, "Demo Mixed Bakery Bag", "veg", 200, 60, 5, -60, 120, 30),
     (0, "Demo Bread & Egg Bun Bag", "egg", 150, 50, 4, -30, 150, 60),
-    (1, "Demo Mithai Box", "veg", 300, 120, 6, -120, 60, 30),
+    (1, "Demo Sweets Box", "veg", 300, 120, 6, -120, 60, 30),
     (1, "Demo Rasgulla Pack", "veg", 160, 50, 3, 30, 180, 60),
     (2, "Demo Snacks Bag (Samosa, Kachori)", "veg", 120, 40, 8, -60, 90, 30),
     (3, "Demo Thali Bag", "veg", 140, 50, 10, -60, 60, 30),
-    (4, "Demo Jain Mithai Box", "jain", 250, 90, 5, -30, 150, 60),
-    (4, "Demo Jain Namkeen Bag", "jain", 120, 45, 6, -90, 60, 30),
-    (5, "Demo Paneer Sabzi + Roti Bag", "veg", 160, 55, 8, 0, 180, 30),
+    (4, "Demo Jain Sweets Box", "jain", 250, 90, 5, -30, 150, 60),
+    (4, "Demo Jain Snacks Bag", "jain", 120, 45, 6, -90, 60, 30),
+    (5, "Demo Paneer Curry + Roti Bag", "veg", 160, 55, 8, 0, 180, 30),
     (5, "Demo Chicken Biryani Bag", "nonveg", 180, 60, 4, 30, 180, 60),
 ]
 BUSINESS_START = time(10, 0)  # isse pehle demo bags nahi
@@ -169,7 +170,7 @@ def seed_all(session: Session) -> None:
         (0, 19, "Demo Bakery Bag", 200, [None, None, None]),
         (0, 23, "Demo Pastry Bag", 180, [None, None, None, None]),
         (0, 27, "Demo Bakery Bag", 200, [None, None, None]),
-        (1, 2, "Demo Mithai Box", 300, [(5, True), (4, False)]),
+        (1, 2, "Demo Sweets Box", 300, [(5, True), (4, False)]),
         (2, 1, "Demo Snacks Bag", 120, [(4, True)]),
         (3, 4, "Demo Thali Bag", 140, [(3, True)]),
     ]
@@ -184,7 +185,9 @@ def seed_all(session: Session) -> None:
         session.commit()
         session.refresh(bag)
         for k, r in enumerate(ratings):
-            session.add(Order(bag_id=bag.id, customer_phone=customers[k % len(customers)], qty=1,
+            # Demo customer gets the rated orders; unrated past orders go to other demo customers (clean "My orders")
+            phone = DEMO_CUSTOMER_PHONE if r else customers[1 + k % (len(customers) - 1)]
+            session.add(Order(bag_id=bag.id, customer_phone=phone, qty=1,
                               amount=int(orig * 0.5), status="picked", qr_token=new_token(),
                               rating=r[0] if r else None, on_time=r[1] if r else None,
                               created_at=start + timedelta(minutes=20 + k * 10),
@@ -192,9 +195,9 @@ def seed_all(session: Session) -> None:
 
     # 5) Purane donations (dashboard ke liye)
     for si, days_ago, route, ngo_name, qty, orig in [
-        (0, 2, "ngo", "Demo Roti Bank Meerut", 3, 150),
-        (0, 5, "animal_feed", "Demo Kamdhenu Gaushala", 2, 100),
-        (1, 4, "ngo", "Demo Seva Sadan NGO", 2, 300),
+        (0, 2, "ngo", "Demo Meerut Food Bank", 3, 150),
+        (0, 5, "animal_feed", "Demo Cow Shelter", 2, 100),
+        (1, 4, "ngo", "Demo Helping Hands NGO", 2, 300),
     ]:
         t = now_r - timedelta(days=days_ago)
         bag = Bag(shop_id=shops[si].id, title="Demo Closing Bag", food_type="veg", original_value=orig,
@@ -225,9 +228,17 @@ def seed_all(session: Session) -> None:
     run_auto_donate(session, now)
 
 
+DEMO_PHONES = [s[0] for s in SHOPS]
+
+
+def demo_shop(session: Session) -> Shop | None:
+    """Demo Sharma Bakery (ZaayoSense ka default sample data isi ka hai)."""
+    return session.exec(select(Shop).where(Shop.phone == DEMO_SHOP_PHONE)).first()
+
+
 def seed_if_empty() -> bool:
     with Session(engine) as session:
-        if session.exec(select(Shop)).first():
+        if demo_shop(session):
             return False
         try:
             seed_all(session)
@@ -239,11 +250,24 @@ def seed_if_empty() -> bool:
         return True
 
 
+def delete_demo_data(session: Session) -> None:
+    """Sirf DEMO data hatao (demo shop phones + "Demo ..." NGOs). Registered shops ka data safe rehta hai."""
+    shop_ids = [s.id for s in session.exec(select(Shop).where(Shop.phone.in_(DEMO_PHONES))).all()]
+    if shop_ids:
+        demo_bags = select(Bag.id).where(Bag.shop_id.in_(shop_ids))
+        session.execute(delete(Order).where(Order.bag_id.in_(demo_bags)))
+        session.execute(delete(Donation).where(or_(Donation.shop_id.in_(shop_ids), Donation.bag_id.in_(demo_bags))))
+        session.execute(delete(Bag).where(Bag.shop_id.in_(shop_ids)))
+        session.execute(delete(SalesHistory).where(SalesHistory.shop_id.in_(shop_ids)))
+        session.execute(delete(Shop).where(Shop.id.in_(shop_ids)))
+    session.execute(delete(NGO).where(NGO.name.like("Demo %")))
+    session.commit()
+
+
 def reset_demo() -> None:
-    """Saari tables khaali karke fresh demo data."""
-    SQLModel.metadata.drop_all(engine)
-    SQLModel.metadata.create_all(engine)
+    """Demo data fresh karo. Registered (non-demo) shops, unke bags aur orders nahi chhue jaate."""
     with Session(engine) as session:
+        delete_demo_data(session)
         seed_all(session)
 
 

@@ -10,7 +10,7 @@ import os
 import threading
 import time
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta
+from datetime import date as date_type, datetime, timedelta
 
 import pandas as pd
 import qrcode
@@ -29,7 +29,7 @@ from .errors import ApiError, fail
 from .gemini import gemini_enabled
 from .models import Bag, Donation, Order, SalesHistory, Shop
 from .pricing import price_info
-from .seed import SAMPLE_CSV, new_token, reset_demo, seed_if_empty
+from .seed import SAMPLE_CSV, demo_shop, new_token, reset_demo, seed_if_empty
 from .timeutil import ist_today, iso, parse_client_time, to_ist, utcnow
 from .trust import refresh_trust, trust_map
 from .voice import parse_voice
@@ -161,14 +161,21 @@ def order_dict(o: Order, bag: Bag | None = None, shop: Shop | None = None) -> di
     return d
 
 
+def shop_token(shop: Shop) -> str:
+    """DEMO token. Phone-based, so it keeps working after a demo reset (shop ids change)."""
+    return f"demo-shop-{shop.phone}"
+
+
 def _shop_from_token(authorization: str, session: Session) -> Shop:
     token = authorization.replace("Bearer", "").strip()
     if not token.startswith("demo-shop-"):
         fail(401, "shop_login_required", "Shop login required (demo: 9000000001 / OTP 1234)")
-    try:
-        shop = session.get(Shop, int(token.removeprefix("demo-shop-")))
-    except ValueError:
-        shop = None
+    key = token.removeprefix("demo-shop-")
+    shop = None
+    if len(key) == 10 and key.isdigit():  # phone (new tokens)
+        shop = session.exec(select(Shop).where(Shop.phone == key)).first()
+    elif key.isdigit():  # old id-based tokens
+        shop = session.get(Shop, int(key))
     if not shop:
         fail(401, "shop_not_found", "Shop not found, please log in again")
     return shop
@@ -260,8 +267,44 @@ def login(body: LoginIn, session: Session = Depends(get_session)):
         shop = session.exec(select(Shop).where(Shop.phone == phone)).first()
         if not shop:
             fail(404, "shop_phone_unknown", "This number does not belong to a demo shop (try 9000000001)")
-        return {"role": "shop", "phone": phone, "token": f"demo-shop-{shop.id}", "shop_id": shop.id, "name": shop.name}
+        return {"role": "shop", "phone": phone, "token": shop_token(shop), "shop_id": shop.id, "name": shop.name}
     return {"role": "customer", "phone": phone, "token": f"demo-customer-{phone}", "name": "Demo Customer"}
+
+
+class RegisterShopIn(BaseModel):
+    phone: str
+    otp: str
+    name: str = Field(min_length=2, max_length=80)
+    type: str = "bakery"  # bakery | mithai | cafe | canteen | caterer
+    address: str = Field(min_length=3, max_length=160)
+    lat: float = Field(ge=6, le=37)  # roughly India
+    lng: float = Field(ge=68, le=98)
+    fssai_no: str = Field(default="", max_length=20)
+    food_type: str = "veg"
+    donate_route: str = "ngo"
+
+
+@app.post("/auth/register-shop")
+def register_shop(body: RegisterShopIn, session: Session = Depends(get_session)):
+    """New shop sign-up (demo OTP 1234). Registered shops are kept when demo data is reset."""
+    phone = "".join(ch for ch in body.phone if ch.isdigit())[-10:]
+    if len(phone) != 10:
+        fail(400, "phone_invalid", "Enter a 10-digit phone number")
+    if body.otp.strip() != DEMO_OTP:
+        fail(400, "otp_wrong", "Wrong OTP (demo OTP: 1234)")
+    if session.exec(select(Shop).where(Shop.phone == phone)).first():
+        fail(409, "phone_taken", "A shop with this phone number already exists. Please log in.")
+    if body.type not in ("bakery", "mithai", "cafe", "canteen", "caterer"):
+        fail(400, "shop_type_invalid", "Invalid shop type")
+    if body.food_type not in ("veg", "jain", "egg", "nonveg"):
+        fail(400, "food_type_invalid", "Invalid food type")
+    shop = Shop(phone=phone, name=body.name.strip(), type=body.type, address=body.address.strip(), lat=body.lat,
+                lng=body.lng, fssai_no=body.fssai_no.strip() or "Pending", food_type=body.food_type,
+                donate_route=body.donate_route if body.donate_route in ("ngo", "animal_feed") else "ngo")
+    session.add(shop)
+    session.commit()
+    session.refresh(shop)
+    return {"role": "shop", "phone": phone, "token": shop_token(shop), "shop_id": shop.id, "name": shop.name}
 
 
 # ---------------- Booking + mock UPI ----------------
@@ -320,6 +363,30 @@ def order_qr(order_id: int, session: Session = Depends(get_session)):
     buf = io.BytesIO()
     img.save(buf)
     return Response(buf.getvalue(), media_type="image/svg+xml")
+
+
+class CancelOrderIn(BaseModel):
+    customer_phone: str
+
+
+@app.post("/orders/{order_id}/cancel")
+def cancel_order(order_id: int, body: CancelOrderIn, session: Session = Depends(get_session)):
+    """Customer cancels before pickup: demo refund + the bags go back on sale."""
+    o = session.get(Order, order_id)
+    if not o or o.customer_phone != body.customer_phone:
+        fail(404, "order_not_found", "Order not found")
+    bag = session.get(Bag, o.bag_id)
+    if o.status != "paid" or bag.pickup_end <= utcnow():
+        fail(400, "order_not_cancellable", "This order can no longer be cancelled")
+    o.status = "refunded"  # demo: no real refund, only the status
+    if bag.status in ("live", "sold_out"):
+        bag.qty_left += o.qty
+        bag.status = "live"
+    session.add(o)
+    session.add(bag)
+    session.commit()
+    session.refresh(o)
+    return order_dict(o, bag, session.get(Shop, bag.shop_id))
 
 
 class RateIn(BaseModel):
@@ -494,34 +561,116 @@ def voice_parse(body: VoiceIn):
 
 # ---------------- ZaayoSense ----------------
 class ZaayoSenseIn(BaseModel):
-    use_sample: bool = True
+    use_sample: bool = True  # True = the shop's own saved history (or the demo sample if it has too little)
     csv_text: str | None = None
     festival: bool = False
+    save_csv: bool = False  # also store the uploaded CSV in the shop's sales history
 
 
-def _shop_history_df(session: Session, shop_id: int) -> pd.DataFrame:
-    rows = session.exec(select(SalesHistory).where(SalesHistory.shop_id == shop_id)).all()
-    if not rows:  # is shop ka data nahi -> Demo Sharma Bakery ka sample
-        rows = session.exec(select(SalesHistory).where(SalesHistory.shop_id == 1)).all()
+def _history_rows(session: Session, shop_id: int) -> list[SalesHistory]:
+    return session.exec(select(SalesHistory).where(SalesHistory.shop_id == shop_id)).all()
+
+
+def _rows_df(rows: list[SalesHistory]) -> pd.DataFrame:
     return pd.DataFrame([{"date": r.date, "item": r.item, "made_qty": r.made_qty, "sold_qty": r.sold_qty,
                           "unit_price": r.unit_price, "is_festival": r.is_festival} for r in rows])
+
+
+def _num(x) -> int:
+    """CSV cell -> int (blank / bad value -> 0)."""
+    try:
+        v = float(x)
+        return 0 if v != v else max(int(v), 0)  # v != v means NaN
+    except (TypeError, ValueError):
+        return 0
+
+
+def _upsert_sales(session: Session, shop_id: int, rows: list[dict]) -> int:
+    """Save rows into SalesHistory; the same (date, item) is replaced, never duplicated."""
+    n = 0
+    for r in rows:
+        item = str(r["item"]).strip().lower()[:40]
+        if not item:
+            continue
+        d = r["date"] if isinstance(r["date"], date_type) else pd.to_datetime(r["date"]).date()
+        fest = str(r.get("is_festival", False)).strip().lower() in ("1", "true", "yes", "y", "haan")
+        for old in session.exec(select(SalesHistory).where(SalesHistory.shop_id == shop_id)
+                                .where(SalesHistory.date == d).where(SalesHistory.item == item)).all():
+            session.delete(old)
+        made = _num(r["made_qty"])
+        session.add(SalesHistory(shop_id=shop_id, date=d, item=item, made_qty=made,
+                                 sold_qty=min(_num(r["sold_qty"]), made), unit_price=_num(r["unit_price"]),
+                                 is_festival=fest))
+        n += 1
+    session.commit()
+    return n
+
+
+class SalesRowIn(BaseModel):
+    item: str = Field(min_length=1, max_length=40)
+    made_qty: int = Field(ge=0, le=100000)
+    sold_qty: int = Field(ge=0, le=100000)
+    unit_price: int = Field(ge=0, le=100000)
+    is_festival: bool = False
+    date: str | None = None  # default: today (IST)
+
+
+class SalesIn(BaseModel):
+    rows: list[SalesRowIn] = Field(min_length=1, max_length=200)
+
+
+def _sales_summary(session: Session, shop: Shop) -> dict:
+    rows = sorted(_history_rows(session, shop.id), key=lambda r: r.date)
+    days = sorted({r.date for r in rows})
+    prices = {r.item: r.unit_price for r in rows}  # latest price per item
+    return {"days": len(days), "last_date": days[-1].isoformat() if days else None,
+            "items": sorted(prices), "prices": prices, "enough": len(days) >= 7}
+
+
+@app.post("/shop/sales")
+def log_sales(body: SalesIn, shop: Shop = Depends(current_shop), session: Session = Depends(get_session)):
+    """Log what was made and sold (e.g. at closing). ZaayoSense learns from this history."""
+    today = ist_today()
+    rows = []
+    for r in body.rows:
+        try:
+            d = date_type.fromisoformat(r.date) if r.date else today
+        except ValueError:
+            fail(400, "time_invalid", "Invalid date")
+        if d > today:
+            fail(400, "sales_future_date", "Sales cannot be logged for a future date")
+        rows.append({**r.model_dump(), "date": d})
+    saved = _upsert_sales(session, shop.id, rows)
+    return {"saved": saved, **_sales_summary(session, shop)}
+
+
+@app.get("/shop/sales/summary")
+def sales_summary(shop: Shop = Depends(current_shop), session: Session = Depends(get_session)):
+    return _sales_summary(session, shop)
 
 
 @app.post("/zaayo-sense/predict")
 def zaayo_sense_predict(body: ZaayoSenseIn, authorization: str = Header(default=""), session: Session = Depends(get_session)):
     try:
+        shop = _shop_from_token(authorization, session) if authorization.replace("Bearer", "").strip() else None
         if body.use_sample or not body.csv_text:
-            shop_id = 1
-            if authorization.replace("Bearer", "").strip().startswith("demo-shop-"):
-                shop_id = _shop_from_token(authorization, session).id
-            df = _shop_history_df(session, shop_id)
-            # DB sample: asli "kal" (IST) ke liye predict karo
-            result = zaayo_sense.recommend(df, body.festival, target_date=ist_today() + timedelta(days=1))
-            result["source"] = "sample"
+            # Shop ki apni history (kam se kam 7 din) ho to wahi, warna Demo Sharma Bakery ka sample
+            own = _history_rows(session, shop.id) if shop else []
+            if shop and shop.phone != "9000000001" and len({r.date for r in own}) >= 7:
+                rows, source = own, "history"
+            else:
+                demo = demo_shop(session)
+                rows, source = (_history_rows(session, demo.id) if demo else []), "sample"
+            result = zaayo_sense.recommend(_rows_df(rows), body.festival, target_date=ist_today() + timedelta(days=1))
+            result["source"] = source
         else:
             df = zaayo_sense.load_csv(body.csv_text)
             result = zaayo_sense.recommend(df, body.festival)
             result["source"] = "csv"
+            if body.save_csv:
+                if not shop:
+                    fail(401, "shop_login_required", "Shop login required to save history")
+                result["saved_rows"] = _upsert_sales(session, shop.id, df.to_dict("records"))
     except ApiError:
         raise
     except SenseError as e:

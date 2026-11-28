@@ -25,25 +25,31 @@ NUM_WORDS = {
     "नौ": 9, "दस": 10, "ग्यारह": 11, "बारह": 12, "पंद्रह": 15, "बीस": 20, "पच्चीस": 25, "तीस": 30,
     "चालीस": 40, "पचास": 50, "सत्तर": 70, "अस्सी": 80, "नब्बे": 90, "निन्यानवे": 99, "निन्यानबे": 99,
     "सौ": 100,
+    # English
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+    "ten": 10, "eleven": 11, "twelve": 12, "fifteen": 15, "twenty": 20, "thirty": 30, "forty": 40,
+    "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90, "hundred": 100,
 }
-HUNDRED = {"sau", "सौ"}
+HUNDRED = {"sau", "सौ", "hundred"}
 SADHE = {"sadhe", "saadhe", "saade", "sade", "साढ़े", "साढे"}  # "sadhe nau" = 9:30
 
 QTY_WORDS = {"bag", "bags", "baig", "beg", "packet", "packets", "paket", "dabba", "dabbe", "dibba", "dibbe",
              "box", "boxes", "thaila", "thaile", "बैग", "बेग", "पैकेट", "डब्बा", "डब्बे", "डिब्बा", "डिब्बे",
              "थैले", "बॉक्स"}
-PRICE_WORDS = {"rupaye", "rupay", "rupaiye", "rupee", "rupees", "rupiya", "rupya", "rs", "₹",
+PRICE_WORDS = {"rupaye", "rupay", "rupaiye", "rupee", "rupees", "rupiya", "rupya", "rs", "₹", "inr",
                "रुपये", "रुपए", "रूपये", "रुपया", "रुपय", "रु"}
-BAJE_WORDS = {"baje", "baj", "bje", "बजे"}
+BAJE_WORDS = {"baje", "baj", "bje", "बजे", "pm", "am", "o'clock", "oclock"}
 SE_WORDS = {"se", "से"}
-MORNING_WORDS = {"subah", "सुबह"}
-NIGHT_WORDS = {"raat", "रात"}
+FROM_WORDS = {"from"}  # English: "from 7 pm to 9 pm" (word comes BEFORE the number)
+TIME_PREFIX = FROM_WORDS | {"until", "till", "by", "to"}
+MORNING_WORDS = {"subah", "सुबह", "am", "morning"}
+NIGHT_WORDS = {"raat", "रात", "midnight"}
 
 FOOD_TYPES = [  # order zaroori hai: nonveg pehle check, warna "veg" match ho jaayega
     ("nonveg", {"nonveg", "chicken", "mutton", "fish", "machli", "नॉनवेज", "नानवेज", "चिकन", "मटन"}),
     ("egg", {"egg", "eggs", "anda", "ande", "अंडा", "अंडे", "एग"}),
     ("jain", {"jain", "जैन"}),
-    ("veg", {"veg", "vegetarian", "shakahari", "वेज", "शाकाहारी"}),
+    ("veg", {"veg", "vegetarian", "shakahari", "वेज", "शाकाहारी", "veggie"}),
 ]
 
 ITEMS = {
@@ -54,6 +60,8 @@ ITEMS = {
     "puff": "Puff", "पफ": "Puff", "thali": "Thali", "थाली": "Thali", "biryani": "Biryani",
     "बिरयानी": "Biryani", "roll": "Roll", "रोल": "Roll", "kachori": "Kachori", "कचौरी": "Kachori",
     "namkeen": "Namkeen", "नमकीन": "Namkeen", "sandwich": "Sandwich", "सैंडविच": "Sandwich",
+    "sweets": "Sweets", "snacks": "Snacks", "cakes": "Cake", "pastries": "Pastry", "breads": "Bread",
+    "rolls": "Roll", "puffs": "Puff", "meal": "Meal", "meals": "Meal",
 }
 
 DEV_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
@@ -143,6 +151,17 @@ def _build_draft(qty, price, start_h, end_h, food_type, title, text, now_utc, mo
     }
 
 
+def _qty_follows(toks: list[dict], j: int) -> bool:
+    """'5 bag' or '4 egg puff bags': a bag-word within the next 3 tokens, with no price/time/number in between."""
+    for k in range(j + 1, min(j + 4, len(toks))):
+        t = toks[k]
+        if t["t"] in QTY_WORDS:
+            return True
+        if t["n"] is not None or t["t"] in PRICE_WORDS or t["t"] in BAJE_WORDS:
+            return False
+    return False
+
+
 def parse_rule(text: str, now_utc: datetime) -> dict:
     tokens = _tokenize(text)
     toks = _numbers(tokens)
@@ -155,15 +174,17 @@ def parse_rule(text: str, now_utc: datetime) -> dict:
         nxt = toks[j + 1]["t"] if j + 1 < len(toks) else ""
         nxt2 = toks[j + 2]["t"] if j + 2 < len(toks) else ""
         prev = toks[j - 1]["t"] if j > 0 else ""
-        if nxt in QTY_WORDS and qty is None:
+        if qty is None and _qty_follows(toks, j):
             qty = tk["n"]
         elif (nxt in PRICE_WORDS or prev in PRICE_WORDS) and price is None:
             price = tk["n"]
-        elif nxt in BAJE_WORDS:
-            if nxt2 in SE_WORDS:
-                start_h = tk["n"]
+        elif nxt in BAJE_WORDS or (prev in TIME_PREFIX and tk["n"] <= 24):
+            # "9 baje" / "9 pm" / "until 9". "pm" -> 24h now; plain hours get +12 later (shops close in the evening)
+            hour = tk["n"] + 12 if nxt == "pm" and tk["n"] < 12 else tk["n"]
+            if nxt2 in SE_WORDS or prev in FROM_WORDS:
+                start_h = hour
             else:
-                end_h = tk["n"]
+                end_h = hour
 
     food_type = None
     for ft, keys in FOOD_TYPES:
