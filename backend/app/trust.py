@@ -33,9 +33,12 @@ def trust_map(session: Session) -> dict[int, dict]:
 
 
 def refresh_trust(session: Session) -> None:
-    """Shop table me cached trust_score update karo."""
-    for shop_id, t in trust_map(session).items():
-        shop = session.get(Shop, shop_id)
-        shop.trust_score = t["score"]
-        session.add(shop)
+    """Shop table me cached trust_score update karo.
+    Plain UPDATE statements: if a shop was deleted meanwhile (e.g. a demo reset on another server instance),
+    the row is simply skipped instead of raising StaleDataError."""
+    from sqlalchemy import update
+
+    scores = trust_map(session)
+    for shop_id, t in scores.items():
+        session.execute(update(Shop).where(Shop.id == shop_id).values(trust_score=t["score"]))
     session.commit()

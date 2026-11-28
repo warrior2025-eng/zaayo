@@ -18,7 +18,7 @@ import qrcode
 import qrcode.image.svg
 from fastapi import Depends, FastAPI, Header
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import PlainTextResponse, Response
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
@@ -111,7 +111,11 @@ async def ready_middleware(request, call_next):
         await asyncio.to_thread(ensure_ready)
     if ON_VERCEL and request.method != "OPTIONS":
         await asyncio.to_thread(maybe_auto_donate)
-    return await call_next(request)
+    try:
+        return await call_next(request)
+    except Exception as e:  # unexpected error: JSON 500 *inside* CORS, so the browser shows a real error, not ERR_FAILED
+        print(f"[error] {request.method} {request.url.path}: {type(e).__name__}: {e}")
+        return JSONResponse(status_code=500, content={"detail": {"code": "server_error", "message": "Something went wrong", "params": {}}})
 
 
 # CORS sabse bahar wala middleware hai (baad me add hua), taaki error responses pe bhi headers lagein
@@ -626,7 +630,11 @@ def rate_order(order_id: int, body: RateIn, session: Session = Depends(get_sessi
     o.rating, o.on_time = body.rating, body.on_time
     session.add(o)
     session.commit()
-    refresh_trust(session)  # Trust Score turant update
+    try:
+        refresh_trust(session)  # Trust Score turant update (rating is already saved even if this fails)
+    except Exception as e:
+        session.rollback()
+        print(f"[trust] refresh skipped: {e}")
     bag = session.get(Bag, o.bag_id)
     return {"ok": True, "trust": trust_map(session).get(bag.shop_id)}
 
