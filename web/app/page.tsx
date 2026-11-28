@@ -96,7 +96,15 @@ export default function Home() {
   useEffect(() => {
     load();
     const id = setInterval(load, 30000); // prices drop live, so refresh
-    return () => clearInterval(id);
+    // back to this tab / page (e.g. after a demo reset elsewhere): refresh at once, so no card points to an old bag
+    const onShow = () => document.visibilityState === "visible" && load();
+    document.addEventListener("visibilitychange", onShow);
+    window.addEventListener("pageshow", onShow);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", onShow);
+      window.removeEventListener("pageshow", onShow);
+    };
   }, [load]);
 
   const sorted = useMemo(() => (bags ? sortBags(bags, sort) : null), [bags, sort]);

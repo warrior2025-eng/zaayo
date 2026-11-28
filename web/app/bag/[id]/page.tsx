@@ -1,7 +1,7 @@
 "use client";
 // Bag detail -> qty -> pickup or delivery -> mock UPI (DEMO) -> order + QR.
 // Mystery Shops: only category, area, distance, trust, FSSAI-verified badge here; name/address after payment.
-import { BadgeCheck, ChevronLeft, Clock, EyeOff, Info, MapPin, Minus, Package, Plus, ShoppingBag, Wallet } from "lucide-react";
+import { BadgeCheck, ChevronLeft, Clock, EyeOff, Info, MapPin, Minus, Package, PackageX, Plus, ShoppingBag, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -9,8 +9,8 @@ import { type Choice, FulfilmentPicker, MoneyBreakdown, feeFor } from "@/compone
 import FoodMark from "@/components/FoodMark";
 import ShopTypeIcon from "@/components/ShopTypeIcon";
 import TrustBadge from "@/components/TrustBadge";
-import { Alert, Badge, Button, Card, DemoBadge, LoadingCards } from "@/components/ui";
-import { api } from "@/lib/api";
+import { Alert, Badge, Button, ButtonLink, Card, DemoBadge, EmptyState, LoadingCards } from "@/components/ui";
+import { ApiError, api } from "@/lib/api";
 import { useSession } from "@/lib/auth";
 import { fmtTime, rupee } from "@/lib/format";
 import { useErrorText, useI18n } from "@/lib/i18n";
@@ -29,6 +29,7 @@ export default function BagPage() {
   const [quote, setQuote] = useState<FulfilmentQuote | null>(null);
   const [choice, setChoice] = useState<Choice>(EMPTY);
   const [error, setError] = useState("");
+  const [gone, setGone] = useState(false);
   const [qty, setQty] = useState(1);
   const [payOpen, setPayOpen] = useState(false);
   const [paying, setPaying] = useState(false);
@@ -39,7 +40,10 @@ export default function BagPage() {
         setBag(b);
         setError("");
       })
-      .catch((e) => setError(errText(e)));
+      .catch((e) => {
+        if (e instanceof ApiError && e.status === 404) setGone(true);
+        setError(errText(e));
+      });
   }, [id, errText]);
 
   const loadQuote = useCallback(
@@ -70,6 +74,13 @@ export default function BagPage() {
     return () => window.removeEventListener("keydown", onKey);
   }, [payOpen, paying]);
 
+  // Old link (bag sold out, deleted, or demo data reset): retry won't help, send them to fresh bags
+  if (gone && !bag)
+    return (
+      <div data-testid="bag-gone">
+        <EmptyState icon={PackageX} title={t("bag.goneTitle")} body={t("bag.goneBody")} action={<ButtonLink href="/">{t("bag.goneCta")}</ButtonLink>} />
+      </div>
+    );
   if (error && !bag) return <Alert onRetry={load}>{error}</Alert>;
   if (!bag) return <LoadingCards count={1} />;
 

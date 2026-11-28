@@ -1,14 +1,14 @@
 "use client";
 // After payment: the shop is revealed (name, address, pin, directions), the QR, money breakdown,
 // and for delivery the batch slot status and the partner rider steps.
-import { Bike, CheckCircle2, Copy, Navigation, Store } from "lucide-react";
+import { Bike, CheckCircle2, Copy, Navigation, SearchX, Store } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useParams } from "next/navigation";
 import { QRCodeSVG } from "qrcode.react";
 import { useCallback, useEffect, useState } from "react";
 import { MoneyBreakdown, RiderTimeline, SlotProgress } from "@/components/Delivery";
-import { Alert, Badge, Button, ButtonLink, Card, LoadingCards, Skeleton } from "@/components/ui";
-import { api } from "@/lib/api";
+import { Alert, Badge, Button, ButtonLink, Card, EmptyState, LoadingCards, Skeleton } from "@/components/ui";
+import { ApiError, api } from "@/lib/api";
 import { fmtTime } from "@/lib/format";
 import { useErrorText, useI18n } from "@/lib/i18n";
 import type { Order } from "@/lib/types";
@@ -21,6 +21,7 @@ export default function OrderPage() {
   const errText = useErrorText();
   const [order, setOrder] = useState<Order | null>(null);
   const [error, setError] = useState("");
+  const [gone, setGone] = useState(false);
   const [isNew, setIsNew] = useState(false);
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -28,7 +29,10 @@ export default function OrderPage() {
   const load = useCallback(() => {
     api<Order>(`/orders/${id}`, { auth: true })
       .then(setOrder)
-      .catch((e) => setError(errText(e)));
+      .catch((e) => {
+        if (e instanceof ApiError && e.status === 404) setGone(true);
+        setError(errText(e));
+      });
   }, [id, errText]);
 
   useEffect(() => {
@@ -38,6 +42,12 @@ export default function OrderPage() {
     return () => clearInterval(iv);
   }, [load]);
 
+  if (gone && !order)
+    return (
+      <div data-testid="order-gone">
+        <EmptyState icon={SearchX} title={t("order.goneTitle")} body={t("order.goneBody")} action={<ButtonLink href="/orders">{t("order.myOrders")}</ButtonLink>} />
+      </div>
+    );
   if (error && !order) return <Alert>{error}</Alert>;
   if (!order) return <LoadingCards count={1} />;
 

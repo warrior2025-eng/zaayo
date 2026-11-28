@@ -186,6 +186,9 @@ const hinglish: Messages = {
     donated: "Ye bag NGO ko donate ho chuka hai.",
     cancelled: "Shop ne ye bag cancel kiya.",
     unavailable: "Ye bag ab available nahi hai.",
+    goneTitle: "Ye bag ab list me nahi hai",
+    goneBody: "Shayad bik gaya, ya demo data reset hua. Aapke paas naye bags hain.",
+    goneCta: "Paas ke bags dekho",
   },
   pay: {
     title: "UPI se pay karo",
@@ -205,6 +208,8 @@ const hinglish: Messages = {
     pickup: "Pickup",
     myOrders: "Mere orders",
     rateHint: "Rating do",
+    goneTitle: "Order nahi mila",
+    goneBody: "Ye order is account me nahi hai, ya demo data reset hua.",
   },
   status: {
     paid: "Paid (demo)",

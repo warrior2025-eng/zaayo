@@ -185,6 +185,9 @@ const en = {
     donated: "This bag was donated to an NGO.",
     cancelled: "The shop cancelled this bag.",
     unavailable: "This bag is no longer available.",
+    goneTitle: "This bag is no longer listed",
+    goneBody: "It may be sold out, or the demo data was reset. Fresh bags are waiting near you.",
+    goneCta: "See bags near you",
   },
   pay: {
     title: "Pay with UPI",
@@ -204,6 +207,8 @@ const en = {
     pickup: "Pickup",
     myOrders: "My orders",
     rateHint: "Rate your pickup",
+    goneTitle: "Order not found",
+    goneBody: "This order is not on this account, or the demo data was reset.",
   },
   status: {
     paid: "Paid (demo)",
