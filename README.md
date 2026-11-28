@@ -53,6 +53,36 @@ English (default), **Hinglish** and **Hindi**. Switch from the language menu in 
 - **Reset demo data** (home page and dashboard): re-creates only the DEMO shops/NGOs with fresh pickup windows
   (daytime: around now, so prices drop live; at night: this evening 7 pm onwards). **Registered shops are kept.**
 
+### Mystery Shop (shops are anonymous by default)
+
+Before payment a listing shows only the category ("Mystery Bakery"), area + distance (rounded to 0.5 km), Trust Score,
+"FSSAI verified", veg/non-veg mark, packed time, price and pickup window, plus the label *"Mystery Shop. Name revealed
+after booking."* The map shows an approximate area circle, not the shop. **The API itself** leaves out the name,
+address, FSSAI number and exact coordinates for anonymous shops on every public endpoint (`/bags/nearby`,
+`/bags/{id}`, `/ticker`, `/shops`). After payment, `/orders/{id}` (only for that customer or the shop) reveals the
+name, address, exact pin and directions. Each shop has **"Show my shop name publicly"** on its dashboard (default off).
+In the demo, Demo Sharma Bakery and Demo Chai Point Cafe are public; the other four are Mystery Shops.
+
+### Pickup or delivery
+
+- **Pickup** is the default and free. **Delivery** is optional: the customer pays the full delivery fee as a separate
+  line (*Bag price + Delivery fee = Total*). Zaayo's commission (15%, `ZAAYO_COMMISSION_RATE`, 15–20%) is on the bag
+  price only, so it is identical for pickup and delivery.
+- Zaayo has no riders: delivery goes through a **`DeliveryProvider`** interface (`backend/app/delivery.py`). The demo
+  uses `DemoPartnerProvider`, which assigns a fake partner rider (Assigned → Picked up → Delivered).
+- Fee = base + per km (`ZAAYO_DELIVERY_BASE_FEE`=20, `ZAAYO_DELIVERY_PER_KM`=8, max `ZAAYO_DELIVERY_MAX_KM`=8 km).
+- **Feature flag per area** (`area.delivery_enabled`, off everywhere: Meerut pilot = pickup only). Switch an area on
+  only once it does about 30–40 orders a day. When it is off, checkout shows pickup only.
+- **Hostel / PG batch slots:** fixed delivery times. A slot confirms at `ZAAYO_SLOT_MIN_ORDERS` (5) orders
+  (*"3 of 5 orders joined, slot confirms at 5"*); riders are booked when it confirms. At the cut-off (1 hour before),
+  an unfilled slot fails and each customer gets what they chose at booking: switch to pickup (fee refunded) or a full
+  refund (demo).
+- Shop dashboard → **Delivery pilot** panel (demo admin): turn delivery on for **Garh Road** (hostel area). This adds
+  two slots: *Demo Boys Hostel, Block A* at 4 of 5 orders and *Demo Girls PG, Lane 3* at 2 of 5, with a
+  **Run cut-off now** button.
+- Database: new columns are added by a safe, additive migration on startup (`app/db.py`, `ALTER TABLE ... ADD
+  COLUMN` with defaults; nothing is dropped). New tables: `area`, `deliveryslot`, `deliveryjob`.
+
 ## Demo logins (or just use **Try demo** on the home page)
 
 | Role | Phone | OTP |
@@ -62,14 +92,21 @@ English (default), **Hinglish** and **Hindi**. Switch from the language menu in 
 
 ## 2-minute judge demo
 
-1. **Home:** show the Samosa Sensex ticker, tap the **Jain** filter, tap a map pin.
-2. **Try demo → Demo customer.** Open a bag → **Book now** → mock UPI → **QR + order id**.
+1. **Home:** Samosa Sensex ticker, **Jain** filter, tap a map pin or an area circle (Mystery Shops).
+2. **Mystery Shop:** **Try demo → Demo customer.** Open a *Mystery* bag (no shop name) → **Book now** → mock UPI →
+   the order page reveals the shop name, address, map pin and directions. Open a Demo Sharma Bakery bag to show a
+   public shop with its name.
 3. **Log out → Try demo → Demo shop → Verify QR:** scan the QR with the camera (or paste the code) → *Picked up*.
-4. **New bag:** tap the mic and say *"5 bags at 99 rupees until 9 pm, veg"* (English) or *"Aaj 5 bag 99 rupaye 9 baje tak"* (Hindi),
+   Show the **Show my shop name publicly** switch.
+4. **Delivery:** on the dashboard's **Delivery pilot** panel, **Turn delivery on** (Garh Road). Log in as the customer,
+   open **Book a bag in Garh Road** → **Delivery** → *Demo Boys Hostel, Block A* (4 of 5) → room number → **Book**:
+   the slot confirms at 5 and a partner rider is assigned (*Bag price + Delivery fee = Total*). Tap **Next rider step**.
+5. **Slot fails:** back on the panel, **Run cut-off now** for *Demo Girls PG* (2 of 5) → it fails; its orders switch to
+   pickup or get a refund, as each customer chose.
+6. **New bag:** tap the mic and say *"5 bags at 99 rupees until 9 pm, veg"* (English) or *"Aaj 5 bag 99 rupaye 9 baje tak"* (Hindi),
    or tap the example → check the draft → **Confirm and go live**.
-5. **ZaayoSense:** **Use sample data** → *Save ₹X every month* + chart (try the festival toggle). Show *Log today's sales*.
-6. **Donations:** **Run closing now (demo)** → bags go to the NGO; the day-old bag already went to the cow shelter (12-hour rule).
-7. **Dashboard:** Waste Ledger numbers. Switch the language to **Hindi** or **Hinglish** at any point.
+7. **ZaayoSense** (*Save ₹X every month*), **Donations** (**Run closing now**), **Dashboard** (Waste Ledger). Switch the
+   language to **Hindi** or **Hinglish** at any point. Press **Reset demo data** after the demo (delivery goes back off).
 
 ## Run locally (Windows)
 
@@ -108,6 +145,7 @@ so expired bags are auto-donated on requests (at most once a minute); the closin
 | `zaayo-api` | `DATABASE_URL` | Neon Postgres (set by the Storage integration) |
 | `zaayo-api` | `ALLOWED_ORIGINS` | `https://zaayo-web.vercel.app,http://localhost:3000` |
 | `zaayo-api` | `GEMINI_API_KEY` | optional (Gemini voice parsing) |
+| `zaayo-api` | `ZAAYO_COMMISSION_RATE`, `ZAAYO_DELIVERY_BASE_FEE`, `ZAAYO_DELIVERY_PER_KM`, `ZAAYO_DELIVERY_MAX_KM`, `ZAAYO_SLOT_MIN_ORDERS`, `ZAAYO_SLOT_CUTOFF_MINUTES` | optional business settings (defaults: 0.15, 20, 8, 8, 5, 60) |
 | `zaayo-web` | `NEXT_PUBLIC_API_URL` | `https://zaayo-api.vercel.app` |
 
 ## Stack
