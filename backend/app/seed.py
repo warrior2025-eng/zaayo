@@ -367,6 +367,13 @@ def delete_demo_data(session: Session) -> None:
     session.commit()
 
 
+def demo_has_live_bags(session: Session) -> bool:
+    """True while at least one demo bag can still be booked (live, not over)."""
+    return session.exec(select(Bag.id).join(Shop, Shop.id == Bag.shop_id).where(Shop.phone.in_(DEMO_PHONES))
+                        .where(Bag.status == "live").where(Bag.qty_left > 0).where(Bag.pickup_end > utcnow())
+                        .limit(1)).first() is not None
+
+
 def reset_demo() -> None:
     """Demo data fresh karo. Registered (non-demo) shops, unke bags aur orders nahi chhue jaate."""
     with Session(engine) as session:

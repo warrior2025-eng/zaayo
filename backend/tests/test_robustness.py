@@ -22,3 +22,23 @@ def test_refresh_trust_survives_deleted_shop():
     with TestClient(app) as c:
         c.post("/demo/reset")
         assert c.get("/bags/nearby").json()["count"] > 0
+
+
+def test_demo_refills_itself_when_every_bag_is_over():
+    """At night all demo bags end and get donated; the next check must bring fresh bags (never an empty city)."""
+    from datetime import timedelta
+
+    from app.main import _auto_donate_job
+    from app.models import Bag
+    from app.timeutil import utcnow
+
+    with TestClient(app) as c:
+        c.post("/demo/reset")
+        with Session(engine) as s:
+            for b in s.exec(select(Bag).where(Bag.status == "live")).all():
+                b.pickup_end = utcnow() - timedelta(minutes=5)
+                b.pickup_start = b.pickup_end - timedelta(hours=2)
+                s.add(b)
+            s.commit()
+        _auto_donate_job()
+        assert c.get("/bags/nearby").json()["count"] > 0

@@ -34,7 +34,7 @@ from .delivery import (advance_job, area_for_shop, delivery_fee_for, ensure_job,
 from .models import Area, Bag, DeliveryJob, DeliverySlot, Donation, Order, SalesHistory, Shop, ZaayoPoint
 from .points import assign_point, ensure_points, point_dict, point_for_shop, shop_code, uses_point
 from .pricing import price_info
-from .seed import SAMPLE_CSV, demo_shop, new_token, reset_demo, seed_if_empty
+from .seed import SAMPLE_CSV, demo_has_live_bags, demo_shop, new_token, reset_demo, seed_if_empty
 from .timeutil import ist_today, iso, parse_client_time, to_ist, utcnow
 from .trust import refresh_trust, trust_map
 from .voice import parse_voice
@@ -47,7 +47,12 @@ MEERUT = (28.9845, 77.7064)
 def _auto_donate_job() -> int:
     with Session(engine) as s:
         process_slots(s)  # batch slots past their cut-off: confirm or fall back
-        return len(run_auto_donate(s, utcnow()))
+        n = len(run_auto_donate(s, utcnow()))
+        empty = not demo_has_live_bags(s)
+    if empty:  # every demo bag is over: refill, so the demo never shows an empty city
+        reset_demo()
+        print("[demo] no live demo bags left -> fresh demo data")
+    return n
 
 
 async def donate_loop():
