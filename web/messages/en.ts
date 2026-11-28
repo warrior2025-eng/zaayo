@@ -62,6 +62,7 @@ const en = {
     subtitle: "Bakeries, sweet shops and canteens list unsold food as Zaayo Bags. The later it gets, the cheaper it gets. Whatever is left goes to an NGO.",
     ctaBrowse: "Browse bags",
     statsTitle: "Tonight near you",
+    statsUpdated: "Updated {time}",
     statLive: "Live bags",
     statAvgOff: "Average discount",
     statNextDrop: "Next price drop",

@@ -35,6 +35,14 @@ body::before {
   mask-image: linear-gradient(100deg, transparent 30%, #000 85%);
 }
 
+/* White version of the pattern for dark (brand green) cards */
+.food-pattern-light {
+  background-image: url("/food-pattern.svg");
+  background-size: 200px 200px;
+  filter: brightness(0) invert(1);
+  opacity: 0.08;
+}
+
 /* Hindi text needs a little more line height to stay readable */
 :lang(hi) body {
   line-height: 1.6;

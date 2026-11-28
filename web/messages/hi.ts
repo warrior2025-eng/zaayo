@@ -63,6 +63,7 @@ const hi: Messages = {
     subtitle: "बेकरी, मिठाई की दुकानें और कैंटीन अपना बचा खाना Zaayo बैग बनाकर डालते हैं। जितनी देर, उतना सस्ता। जो न बिके, वह NGO को।",
     ctaBrowse: "बैग देखें",
     statsTitle: "आज रात आपके पास",
+    statsUpdated: "अपडेट {time}",
     statLive: "लाइव बैग",
     statAvgOff: "औसत छूट",
     statNextDrop: "अगली गिरावट",

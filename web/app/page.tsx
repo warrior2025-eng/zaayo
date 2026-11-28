@@ -1,6 +1,7 @@
 "use client";
 // Customer home: hero + live stats + Samosa Sensex + "ending soon" row + big map + bag grid + how it works
-import { ArrowDown, HandHeart, List, LocateFixed, Map as MapIcon, RefreshCw, SearchX, ShoppingBag, Store, TrendingDown } from "lucide-react";
+import { ArrowDown, ArrowRight, Clock, HandHeart, List, LocateFixed, Map as MapIcon, Package, Percent, RefreshCw, SearchX, ShoppingBag, Store, Timer, TrendingDown, type LucideIcon } from "lucide-react";
+import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -12,6 +13,7 @@ import { api } from "@/lib/api";
 import { useSession } from "@/lib/auth";
 import { demoLogin } from "@/lib/demo";
 import { useErrorText, useI18n } from "@/lib/i18n";
+import { fmtTime, rupee } from "@/lib/format";
 import type { Bag } from "@/lib/types";
 import { formatDuration, useNow } from "@/lib/useNow";
 
@@ -70,11 +72,16 @@ function DemoButtons() {
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function Stat({ icon: Icon, label, value }: { icon: LucideIcon; label: string; value: string }) {
   return (
-    <div className="flex h-full flex-col justify-center rounded-xl bg-stone-50 p-4">
-      <p className="text-xs text-stone-500">{label}</p>
-      <p className="mt-1 text-2xl font-bold tracking-tight text-stone-900 tabular-nums lg:text-3xl">{value}</p>
+    <div className="flex h-full flex-col justify-between gap-3 rounded-2xl bg-white/10 p-4 ring-1 ring-inset ring-white/10">
+      <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/15">
+        <Icon className="h-4 w-4 text-white" aria-hidden />
+      </span>
+      <div>
+        <p className="text-xl font-bold leading-tight tracking-tight text-white tabular-nums sm:text-2xl lg:text-3xl">{value}</p>
+        <p className="mt-0.5 text-xs text-green-100">{label}</p>
+      </div>
     </div>
   );
 }
@@ -199,35 +206,52 @@ export default function Home() {
           </div>
         </div>
 
-        <Card className="flex flex-col gap-3" data-testid="home-stats">
-          <div className="flex items-center justify-between gap-2">
-            <p className="font-semibold text-stone-900">{t("home.statsTitle")}</p>
-            <DemoBadge />
+        <div className="relative flex flex-col gap-4 overflow-hidden rounded-3xl bg-brand-dark p-5 text-white shadow-sm sm:p-6" data-testid="home-stats">
+          <div aria-hidden className="food-pattern-light pointer-events-none absolute inset-0" />
+          <div className="relative flex items-start justify-between gap-2">
+            <div>
+              <p className="text-lg font-semibold">{t("home.statsTitle")}</p>
+              <p className="mt-0.5 flex items-center gap-1 text-xs text-green-100">
+                <Clock className="h-3.5 w-3.5" aria-hidden />
+                {t("home.statsUpdated", { time: fmtTime(new Date(now).toISOString()) })}
+              </p>
+            </div>
+            <span className="rounded-full bg-white/15 px-2 py-0.5 text-xs font-medium text-white">{t("common.demoData")}</span>
           </div>
           {stats ? (
-            <div className="grid flex-1 grid-cols-2 grid-rows-2 gap-2">
-              <Stat label={t("home.statLive")} value={String(stats.live)} />
-              <Stat label={t("home.statAvgOff")} value={`${stats.avgOff}%`} />
-              <Stat label={t("home.statNextDrop")} value={stats.nextDrop} />
-              <Stat label={t("home.statLeft")} value={String(stats.left)} />
+            <div className="relative grid flex-1 grid-cols-2 grid-rows-2 gap-2">
+              <Stat icon={ShoppingBag} label={t("home.statLive")} value={String(stats.live)} />
+              <Stat icon={Percent} label={t("home.statAvgOff")} value={`${stats.avgOff}%`} />
+              <Stat icon={TrendingDown} label={t("home.statNextDrop")} value={stats.nextDrop} />
+              <Stat icon={Package} label={t("home.statLeft")} value={String(stats.left)} />
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-2">
+            <div className="relative grid flex-1 grid-cols-2 gap-2">
               {[0, 1, 2, 3].map((i) => (
-                <Skeleton key={i} className="h-16" />
+                <div key={i} className="h-24 animate-pulse rounded-2xl bg-white/10" />
               ))}
             </div>
           )}
           {endingSoon[0] && (
-            <a href={`/bag/${endingSoon[0].id}`} className="flex items-center justify-between gap-3 rounded-xl border border-orange-200 bg-orange-50/60 p-3 text-sm">
-              <span className="min-w-0">
-                <span className="block text-xs text-orange-700">{t("home.endingSoon")}</span>
-                <span className="block truncate font-medium text-stone-900">{endingSoon[0].title}</span>
+            <Link
+              href={`/bag/${endingSoon[0].id}`}
+              className="relative flex items-center gap-3 rounded-2xl bg-white p-3 text-stone-900 shadow-sm transition hover:bg-orange-50"
+              data-testid="stats-ending"
+            >
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-orange-600">
+                <Timer className="h-5 w-5" aria-hidden />
               </span>
-              <span className="shrink-0 text-lg font-bold text-brand-dark">₹{endingSoon[0].current_price}</span>
-            </a>
+              <span className="min-w-0 flex-1">
+                <span className="block text-xs font-medium text-orange-700">
+                  {t("home.endingSoon")} · {t("countdown.endsIn", { t: formatDuration(+new Date(endingSoon[0].pickup_end) - now, t) })}
+                </span>
+                <span className="block truncate text-sm font-semibold">{endingSoon[0].title}</span>
+              </span>
+              <span className="shrink-0 text-lg font-bold text-brand-dark tabular-nums">{rupee(endingSoon[0].current_price)}</span>
+              <ArrowRight className="h-4 w-4 shrink-0 text-stone-400" aria-hidden />
+            </Link>
           )}
-        </Card>
+        </div>
       </section>
 
       <Ticker />

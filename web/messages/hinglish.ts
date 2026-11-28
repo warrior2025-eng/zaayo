@@ -63,6 +63,7 @@ const hinglish: Messages = {
     subtitle: "Bakery, mithai aur canteen apna bacha khana Zaayo Bag bana ke daalte hain. Jitni der, utna sasta. Jo na bike, wo NGO ko.",
     ctaBrowse: "Bags dekho",
     statsTitle: "Aaj raat aapke paas",
+    statsUpdated: "Update {time}",
     statLive: "Live bags",
     statAvgOff: "Average discount",
     statNextDrop: "Agla price drop",
