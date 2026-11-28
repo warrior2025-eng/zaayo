@@ -29,19 +29,25 @@ English (default), **Hinglish** and **Hindi**. Switch from the language menu in 
 
 ## Features
 
-- **Home** `/`: Samosa Sensex ticker (live % off, refreshes every 30 s), filters (All / Veg / Jain / Egg / Non-veg),
-  OpenStreetMap with shop pins (popup shows shop + prices), real distances from your location or Meerut centre,
+- **Home** `/`: live stats (live bags, average discount, next price drop, bags left), Samosa Sensex ticker,
+  **Ending soon** carousel, full-width OpenStreetMap with shop pins (popup: shop + prices; on phones a List/Map toggle),
+  bag grid with sort (nearest / biggest discount / ending soon / lowest price), filters (All / Veg / Jain / Egg / Non-veg),
+  a price-drop timeline and live countdown on every card, real distances from your location or the Meerut centre,
   skeleton cards while the server wakes up, **Try demo** (one-click demo shop / demo customer).
-- **Booking** `/bag/[id]`: quantity → mock UPI ("Demo payment") → big QR + order id. Stock goes down, sold out at 0.
-- **My orders** `/orders`: QR for open orders, rating after pickup (feeds the Trust Score).
-- **Shop dashboard** `/shop`: **Barbadi ka Hisaab** for the last 30 days (wasted before Zaayo, recovered, donated,
-  meals saved, CO₂ estimate), today's bags (cancel → demo refund) and orders.
-- **QR verify** `/shop/verify`, **voice listing** `/shop/new-bag` (Hindi mic + typed text + plain form),
-  **ZaayoSense** `/shop/zaayo-sense` (sample data or CSV upload, festival toggle), **Donations** `/shop/donations`
-  ("Run closing now (demo)").
+- **Booking** `/bag/[id]`: quantity → mock UPI ("Demo payment", the only mocked part) → big QR + order id.
+- **My orders** `/orders`: QR for open orders, **cancel before pickup** (demo refund, bag goes back on sale),
+  rating after pickup (feeds the Trust Score). Refreshes on its own when the shop verifies.
+- **Shop sign-up** `/shop/register`: name, type, address, map location, FSSAI, food type, donation route (demo OTP 1234).
+- **Shop dashboard** `/shop`: **Waste Ledger** (Barbadi ka Hisaab) for the last 30 days (wasted before Zaayo, recovered,
+  donated, meals saved, CO₂ estimate), today's bags (cancel → demo refund) and orders.
+- **QR verify** `/shop/verify`: **scan with the camera** or type/paste the code.
+- **Voice listing** `/shop/new-bag`: mic in **Hindi or English** (Chrome/Edge), typed sentence, or a plain form.
+- **ZaayoSense** `/shop/zaayo-sense`: uses the shop's own **sales history** (log today's sales at closing, or save an
+  uploaded CSV); demo sample data until 7 days are logged. Festival toggle, chart, table, monthly saving.
+- **Donations** `/shop/donations`: "Run closing now (demo)" + automatic donation when pickup ends.
 - **Trust Score** = 70% average rating + 30% on-time pickups (0–100). New shops start at 80 with a "New" badge.
-- **Reset demo data** (home page footer and dashboard): fresh bags around Meerut with realistic pickup windows
-  (daytime: around now, so prices drop live; at night: this evening 7 pm onwards).
+- **Reset demo data** (home page and dashboard): re-creates only the DEMO shops/NGOs with fresh pickup windows
+  (daytime: around now, so prices drop live; at night: this evening 7 pm onwards). **Registered shops are kept.**
 
 ## Demo logins (or just use **Try demo** on the home page)
 
@@ -54,11 +60,12 @@ English (default), **Hinglish** and **Hindi**. Switch from the language menu in 
 
 1. **Home:** show the Samosa Sensex ticker, tap the **Jain** filter, tap a map pin.
 2. **Try demo → Demo customer.** Open a bag → **Book now** → mock UPI → **QR + order id**.
-3. **Log out → Try demo → Demo shop → Verify QR:** paste the code → *Picked up*.
-4. **New bag:** tap the mic and say *"Aaj 5 bag 99 rupaye 9 baje tak"* (or tap the example) → check the draft → **Confirm and go live**.
-5. **ZaayoSense:** **Use sample data** → *Save ₹X every month* + chart (try the festival toggle).
-6. **Donations:** **Run closing now (demo)** → bags go to the NGO; the day-old bag already went to the gaushala (12-hour rule).
-7. **Dashboard:** Barbadi ka Hisaab numbers. Switch the language to **हिन्दी** or **Hinglish** at any point.
+3. **Log out → Try demo → Demo shop → Verify QR:** scan the QR with the camera (or paste the code) → *Picked up*.
+4. **New bag:** tap the mic and say *"5 bags at 99 rupees until 9 pm, veg"* (English) or *"Aaj 5 bag 99 rupaye 9 baje tak"* (Hindi),
+   or tap the example → check the draft → **Confirm and go live**.
+5. **ZaayoSense:** **Use sample data** → *Save ₹X every month* + chart (try the festival toggle). Show *Log today's sales*.
+6. **Donations:** **Run closing now (demo)** → bags go to the NGO; the day-old bag already went to the cow shelter (12-hour rule).
+7. **Dashboard:** Waste Ledger numbers. Switch the language to **Hindi** or **Hinglish** at any point.
 
 ## Run locally (Windows)
 
