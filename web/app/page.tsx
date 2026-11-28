@@ -1,21 +1,25 @@
 "use client";
-// Customer home: hero + live stats + Samosa Sensex + "ending soon" row + big map + bag grid + how it works
-import { ArrowDown, ArrowRight, Clock, HandHeart, List, LocateFixed, Map as MapIcon, Package, Percent, RefreshCw, SearchX, ShoppingBag, Store, Timer, TrendingDown, type LucideIcon } from "lucide-react";
-import Link from "next/link";
+// Customer home (long page): hero + live area stats, Samosa Sensex, impact totals, ending soon, biggest drops,
+// map + bag grid, shops nearby, how it works, for-shops call to action, safety & trust, FAQ.
+import { ArrowDown, HandHeart, List, LocateFixed, Map as MapIcon, RefreshCw, SearchX, ShoppingBag, Store, TrendingDown } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import BagCard from "@/components/BagCard";
 import { FoodIcon } from "@/components/FoodMark";
+import ImpactBand from "@/components/home/ImpactBand";
+import { Faq, ShopCta, TrustGrid } from "@/components/home/InfoSections";
+import ShopsRow, { type ShopRow } from "@/components/home/ShopsRow";
+import StatsCard, { type Nearest } from "@/components/home/StatsCard";
 import Ticker from "@/components/Ticker";
 import { Alert, Button, Card, DemoBadge, EmptyState, Skeleton, SkeletonCard, buttonClass } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useSession } from "@/lib/auth";
 import { demoLogin } from "@/lib/demo";
+import { placeName } from "@/lib/geo";
 import { useErrorText, useI18n } from "@/lib/i18n";
-import { fmtTime, rupee } from "@/lib/format";
 import type { Bag } from "@/lib/types";
-import { formatDuration, useNow } from "@/lib/useNow";
+import { useNow } from "@/lib/useNow";
 
 // Leaflet works only in the browser
 const BagMap = dynamic(() => import("@/components/BagMap"), {
@@ -26,6 +30,7 @@ const BagMap = dynamic(() => import("@/components/BagMap"), {
 const MEERUT = { lat: 28.9845, lng: 77.7064 }; // default centre (Meerut)
 const FILTERS = ["all", "veg", "jain", "egg", "nonveg"] as const;
 const SORTS = ["nearest", "discount", "ending", "price"] as const;
+const RADII = [5, 10, 25, 50, 100] as const;
 type Sort = (typeof SORTS)[number];
 
 function sortBags(bags: Bag[], sort: Sort) {
@@ -37,13 +42,103 @@ function sortBags(bags: Bag[], sort: Sort) {
   return copy;
 }
 
-function DemoButtons() {
-  const { t } = useI18n();
+function SectionTitle({ title, sub }: { title: string; sub?: string }) {
+  return (
+    <div>
+      <h2 className="text-xl font-semibold tracking-tight text-stone-900">{title}</h2>
+      {sub && <p className="text-sm text-stone-500">{sub}</p>}
+    </div>
+  );
+}
+
+export default function Home() {
+  const { t, locale } = useI18n();
   const errText = useErrorText();
   const router = useRouter();
-  const [busy, setBusy] = useState<"" | "shop" | "customer">("");
+  const [session, ready] = useSession();
+  const now = useNow(30000);
+  const [filter, setFilter] = useState<(typeof FILTERS)[number]>("all");
+  const [sort, setSort] = useState<Sort>("nearest");
+  const [radius, setRadius] = useState<number>(25);
+  const [view, setView] = useState<"list" | "map">("list"); // phones only
+  const [center, setCenter] = useState(MEERUT);
+  const [area, setArea] = useState<string | null>(null); // place name of the centre (null = Meerut default)
+  const [usingMyLocation, setUsingMyLocation] = useState(false);
+  const [bags, setBags] = useState<Bag[] | null>(null); // filtered
+  const [allBags, setAllBags] = useState<Bag[] | null>(null); // unfiltered: stats, ending soon, deals
+  const [nearest, setNearest] = useState<Nearest>(null);
+  const [shops, setShops] = useState<ShopRow[] | null>(null);
   const [error, setError] = useState("");
-  const go = async (kind: "shop" | "customer") => {
+  const [activeId, setActiveId] = useState<number | null>(null);
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState<"" | "reset" | "shop" | "customer">("");
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  const load = useCallback(async () => {
+    try {
+      const q = `lat=${center.lat}&lng=${center.lng}&radius_km=${radius}`;
+      type Nearby = { bags: Bag[]; nearest_outside: Nearest };
+      const [all, filtered, shopList] = await Promise.all([
+        api<Nearby>(`/bags/nearby?${q}`),
+        filter === "all" ? null : api<Nearby>(`/bags/nearby?${q}&food_type=${filter}`),
+        api<{ shops: ShopRow[] }>(`/shops?${q}`),
+      ]);
+      setAllBags(all.bags);
+      setBags((filtered || all).bags);
+      setNearest(all.nearest_outside);
+      setShops(shopList.shops);
+      setError("");
+    } catch (e) {
+      setError(errText(e));
+    }
+  }, [center, radius, filter, errText]);
+
+  useEffect(() => {
+    load();
+    const id = setInterval(load, 30000); // prices drop live, so refresh
+    return () => clearInterval(id);
+  }, [load]);
+
+  const sorted = useMemo(() => (bags ? sortBags(bags, sort) : null), [bags, sort]);
+  const endingSoon = useMemo(() => (allBags ? sortBags(allBags, "ending").slice(0, 6) : []), [allBags]);
+  const deals = useMemo(() => (allBags ? sortBags(allBags, "discount").slice(0, 6) : []), [allBags]);
+
+  /** Move the search centre and look up the place name (OpenStreetMap) */
+  const moveTo = async (lat: number, lng: number, mine: boolean) => {
+    setCenter({ lat, lng });
+    setUsingMyLocation(mine);
+    setArea(null);
+    setBags(null);
+    setAllBags(null);
+    setArea(await placeName(lat, lng, locale === "hi" ? "hi" : "en"));
+  };
+
+  const myLocation = () => {
+    if (!navigator.geolocation) return setNotice(t("home.locationUnsupported"));
+    setNotice(t("home.locating"));
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        moveTo(p.coords.latitude, p.coords.longitude, true);
+        setNotice(t("home.locationOk"));
+      },
+      () => setNotice(t("home.locationDenied")),
+      { timeout: 8000 },
+    );
+  };
+
+  const showMeerut = () => {
+    setCenter(MEERUT);
+    setArea(null);
+    setUsingMyLocation(false);
+    setNotice("");
+  };
+
+  const selectFromMap = (id: number) => {
+    setActiveId(id);
+    document.getElementById(`bag-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
+
+  const tryDemo = async (kind: "shop" | "customer") => {
     setBusy(kind);
     setError("");
     try {
@@ -55,216 +150,89 @@ function DemoButtons() {
     }
     setBusy("");
   };
-  return (
-    <div className="space-y-2" data-testid="try-demo">
-      <p className="text-xs font-medium uppercase tracking-wide text-stone-500">{t("demo.title")}</p>
-      <div className="flex flex-wrap gap-2">
-        <Button variant="secondary" icon={Store} onClick={() => go("shop")} loading={busy === "shop"} disabled={!!busy} data-testid="demo-shop">
-          {t("demo.shop")}
-        </Button>
-        <Button variant="secondary" icon={ShoppingBag} onClick={() => go("customer")} loading={busy === "customer"} disabled={!!busy} data-testid="demo-customer">
-          {t("demo.customer")}
-        </Button>
-      </div>
-      <p className="text-xs text-stone-500">{t("demo.subtitle")}</p>
-      {error && <Alert>{error}</Alert>}
-    </div>
-  );
-}
-
-function Stat({ icon: Icon, label, value }: { icon: LucideIcon; label: string; value: string }) {
-  return (
-    <div className="flex h-full flex-col justify-between gap-3 rounded-2xl bg-white/10 p-4 ring-1 ring-inset ring-white/10">
-      <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/15">
-        <Icon className="h-4 w-4 text-white" aria-hidden />
-      </span>
-      <div>
-        <p className="text-xl font-bold leading-tight tracking-tight text-white tabular-nums sm:text-2xl lg:text-3xl">{value}</p>
-        <p className="mt-0.5 text-xs text-green-100">{label}</p>
-      </div>
-    </div>
-  );
-}
-
-export default function Home() {
-  const { t } = useI18n();
-  const errText = useErrorText();
-  const [session, ready] = useSession();
-  const now = useNow(30000);
-  const [filter, setFilter] = useState<(typeof FILTERS)[number]>("all");
-  const [sort, setSort] = useState<Sort>("nearest");
-  const [view, setView] = useState<"list" | "map">("list"); // mobile only
-  const [center, setCenter] = useState(MEERUT);
-  const [usingMyLocation, setUsingMyLocation] = useState(false);
-  const [bags, setBags] = useState<Bag[] | null>(null);
-  const [allBags, setAllBags] = useState<Bag[] | null>(null); // unfiltered, for stats + ending soon
-  const [error, setError] = useState("");
-  const [activeId, setActiveId] = useState<number | null>(null);
-  const [notice, setNotice] = useState("");
-  const [resetting, setResetting] = useState(false);
-
-  const load = useCallback(async () => {
-    try {
-      const q = `lat=${center.lat}&lng=${center.lng}`;
-      const [filtered, all] = await Promise.all([
-        api<{ bags: Bag[] }>(`/bags/nearby?${q}&food_type=${filter}`),
-        filter === "all" ? null : api<{ bags: Bag[] }>(`/bags/nearby?${q}`),
-      ]);
-      setBags(filtered.bags);
-      setAllBags((all || filtered).bags);
-      setError("");
-    } catch (e) {
-      setError(errText(e));
-    }
-  }, [center, filter, errText]);
-
-  useEffect(() => {
-    load();
-    const id = setInterval(load, 30000); // prices drop live, so refresh
-    return () => clearInterval(id);
-  }, [load]);
-
-  const sorted = useMemo(() => (bags ? sortBags(bags, sort) : null), [bags, sort]);
-  const endingSoon = useMemo(() => (allBags ? sortBags(allBags, "ending").slice(0, 6) : []), [allBags]); // pickups that close first
-  const stats = useMemo(() => {
-    if (!allBags?.length) return null;
-    const drops = allBags.map((b) => (b.next_drop_at ? +new Date(b.next_drop_at) - now : Infinity)).filter((x) => x > 0);
-    const nextDrop = Math.min(...drops);
-    return {
-      live: allBags.length,
-      avgOff: Math.round(allBags.reduce((s, b) => s + b.effective_off, 0) / allBags.length),
-      nextDrop: Number.isFinite(nextDrop) ? formatDuration(nextDrop, t) : "—",
-      left: allBags.reduce((s, b) => s + b.qty_left, 0),
-    };
-  }, [allBags, now, t]);
-
-  const myLocation = () => {
-    if (!navigator.geolocation) return setNotice(t("home.locationUnsupported"));
-    setNotice(t("home.locating"));
-    navigator.geolocation.getCurrentPosition(
-      (p) => {
-        setCenter({ lat: p.coords.latitude, lng: p.coords.longitude });
-        setUsingMyLocation(true);
-        setNotice(t("home.locationOk"));
-      },
-      () => setNotice(t("home.locationDenied")),
-      { timeout: 8000 },
-    );
-  };
-
-  const showMeerut = () => {
-    setCenter(MEERUT);
-    setUsingMyLocation(false);
-    setNotice("");
-  };
-
-  const selectFromMap = (id: number) => {
-    setActiveId(id);
-    document.getElementById(`bag-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
-  };
 
   const resetDemo = async () => {
     if (!confirm(t("home.resetConfirm"))) return;
-    setResetting(true);
+    setBusy("reset");
     try {
       await api("/demo/reset", { method: "POST" });
       showMeerut();
       await load();
+      setRefreshKey((k) => k + 1);
       setNotice(t("home.resetDone"));
     } catch (e) {
       setError(errText(e));
     }
-    setResetting(false);
+    setBusy("");
   };
 
+  const areaName = area || (usingMyLocation ? t("home.area") : t("home.eyebrow"));
   const map = (cls: string) => <BagMap bags={sorted || []} center={center} activeId={activeId} onSelect={selectFromMap} className={cls} />;
 
   return (
-    <div className="space-y-10">
+    <div className="space-y-12">
       {/* Hero */}
       <section className="grid gap-4 lg:grid-cols-[1.25fr_1fr]">
         <div className="relative overflow-hidden rounded-3xl border border-orange-100 bg-[#fffaf3] p-6 sm:p-8" data-testid="hero">
           <div aria-hidden className="food-hero-pattern pointer-events-none absolute inset-0 opacity-40" />
           <div className="relative flex h-full flex-col justify-center gap-5">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold uppercase tracking-wider text-brand-dark">{t("home.eyebrow")}</span>
-            <DemoBadge />
-          </div>
-          <div>
-            <h1 className="text-3xl font-bold leading-tight tracking-tight text-stone-900 sm:text-5xl">
-              {t("home.title")} <span className="text-brand">{t("home.titleAccent")}</span>
-            </h1>
-            <p className="mt-3 max-w-xl text-stone-600">{t("home.subtitle")}</p>
-          </div>
-          <div>
-            <a href="#bags" className={buttonClass("primary", "lg")}>
-              <ArrowDown className="h-4 w-4" aria-hidden />
-              {t("home.ctaBrowse")}
-            </a>
-          </div>
-          {ready && !session && <DemoButtons />}
-          </div>
-        </div>
-
-        <div className="relative flex flex-col gap-4 overflow-hidden rounded-3xl bg-brand-dark p-5 text-white shadow-sm sm:p-6" data-testid="home-stats">
-          <div aria-hidden className="food-pattern-light pointer-events-none absolute inset-0" />
-          <div className="relative flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-brand-dark" data-testid="hero-area">
+                {areaName}
+              </span>
+              <DemoBadge />
+            </div>
             <div>
-              <p className="text-lg font-semibold">{t("home.statsTitle")}</p>
-              <p className="mt-0.5 flex items-center gap-1 text-xs text-green-100">
-                <Clock className="h-3.5 w-3.5" aria-hidden />
-                {t("home.statsUpdated", { time: fmtTime(new Date(now).toISOString()) })}
-              </p>
+              <h1 className="text-3xl font-bold leading-tight tracking-tight text-stone-900 sm:text-5xl">
+                {t("home.title")} <span className="text-brand">{t("home.titleAccent")}</span>
+              </h1>
+              <p className="mt-3 max-w-xl text-stone-600">{t("home.subtitle")}</p>
             </div>
-            <span className="rounded-full bg-white/15 px-2 py-0.5 text-xs font-medium text-white">{t("common.demoData")}</span>
+            <div>
+              <a href="#bags" className={buttonClass("primary", "lg")}>
+                <ArrowDown className="h-4 w-4" aria-hidden />
+                {t("home.ctaBrowse")}
+              </a>
+            </div>
+            {ready && !session && (
+              <div className="space-y-2" data-testid="try-demo">
+                <p className="text-xs font-medium uppercase tracking-wide text-stone-500">{t("demo.title")}</p>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="secondary" icon={Store} onClick={() => tryDemo("shop")} loading={busy === "shop"} disabled={!!busy} data-testid="demo-shop">
+                    {t("demo.shop")}
+                  </Button>
+                  <Button variant="secondary" icon={ShoppingBag} onClick={() => tryDemo("customer")} loading={busy === "customer"} disabled={!!busy} data-testid="demo-customer">
+                    {t("demo.customer")}
+                  </Button>
+                </div>
+                <p className="text-xs text-stone-500">{t("demo.subtitle")}</p>
+              </div>
+            )}
           </div>
-          {stats ? (
-            <div className="relative grid flex-1 grid-cols-2 grid-rows-2 gap-2">
-              <Stat icon={ShoppingBag} label={t("home.statLive")} value={String(stats.live)} />
-              <Stat icon={Percent} label={t("home.statAvgOff")} value={`${stats.avgOff}%`} />
-              <Stat icon={TrendingDown} label={t("home.statNextDrop")} value={stats.nextDrop} />
-              <Stat icon={Package} label={t("home.statLeft")} value={String(stats.left)} />
-            </div>
-          ) : (
-            <div className="relative grid flex-1 grid-cols-2 gap-2">
-              {[0, 1, 2, 3].map((i) => (
-                <div key={i} className="h-24 animate-pulse rounded-2xl bg-white/10" />
-              ))}
-            </div>
-          )}
-          {endingSoon[0] && (
-            <Link
-              href={`/bag/${endingSoon[0].id}`}
-              className="relative flex items-center gap-3 rounded-2xl bg-white p-3 text-stone-900 shadow-sm transition hover:bg-orange-50"
-              data-testid="stats-ending"
-            >
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-orange-600">
-                <Timer className="h-5 w-5" aria-hidden />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-xs font-medium text-orange-700">
-                  {t("home.endingSoon")} · {t("countdown.endsIn", { t: formatDuration(+new Date(endingSoon[0].pickup_end) - now, t) })}
-                </span>
-                <span className="block truncate text-sm font-semibold">{endingSoon[0].title}</span>
-              </span>
-              <span className="shrink-0 text-lg font-bold text-brand-dark tabular-nums">{rupee(endingSoon[0].current_price)}</span>
-              <ArrowRight className="h-4 w-4 shrink-0 text-stone-400" aria-hidden />
-            </Link>
-          )}
         </div>
+        <StatsCard bags={allBags} nearest={nearest} radius={radius} now={now} area={areaName} onGoTo={(lat, lng) => moveTo(lat, lng, false)} />
       </section>
 
       <Ticker />
 
-      {/* Ending soon */}
+      <ImpactBand refreshKey={refreshKey} />
+
       {endingSoon.length > 0 && (
         <section className="space-y-3">
-          <div>
-            <h2 className="text-xl font-semibold tracking-tight text-stone-900">{t("home.endingSoon")}</h2>
-            <p className="text-sm text-stone-500">{t("home.endingSoonSub")}</p>
-          </div>
+          <SectionTitle title={t("home.endingSoon")} sub={t("home.endingSoonSub")} />
           <div className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-2">
             {endingSoon.map((b) => (
+              <BagCard key={b.id} bag={b} now={now} compact />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {deals.length > 0 && (
+        <section className="space-y-3" data-testid="deals">
+          <SectionTitle title={t("home.dealsTitle")} sub={t("home.dealsSub")} />
+          <div className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-2">
+            {deals.map((b) => (
               <BagCard key={b.id} bag={b} now={now} compact />
             ))}
           </div>
@@ -274,14 +242,21 @@ export default function Home() {
       {/* Browse */}
       <section id="bags" className="scroll-mt-24 space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-2">
-          <div>
-            <h2 className="text-xl font-semibold tracking-tight text-stone-900">{t("home.browseTitle")}</h2>
-            <p className="text-sm text-stone-500">
-              {bags ? `${t("home.count", { n: bags.length })} · ` : ""}
-              {usingMyLocation ? t("home.fromYou") : t("home.fromCentre")}
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
+          <SectionTitle
+            title={t("home.browseTitle")}
+            sub={`${bags ? `${t("home.count", { n: bags.length })} · ` : ""}${usingMyLocation ? t("home.fromYou") : t("home.fromCentre")}`}
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex h-9 items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-2.5 text-sm text-stone-700">
+              <span className="text-stone-500">{t("home.radius")}</span>
+              <select value={radius} onChange={(e) => setRadius(Number(e.target.value))} className="bg-transparent font-medium focus:outline-none" data-testid="radius">
+                {RADII.map((r) => (
+                  <option key={r} value={r}>
+                    {t("home.radiusKm", { n: r })}
+                  </option>
+                ))}
+              </select>
+            </label>
             <label className="flex h-9 items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-2.5 text-sm text-stone-700">
               <span className="text-stone-500">{t("home.sort")}</span>
               <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} className="bg-transparent font-medium focus:outline-none" data-testid="sort">
@@ -313,7 +288,6 @@ export default function Home() {
               {t(`food.${f}`)}
             </button>
           ))}
-          {/* Mobile: list or map */}
           <div className="ml-auto flex rounded-xl border border-stone-300 bg-white p-0.5 lg:hidden" role="tablist">
             {(["list", "map"] as const).map((v) => (
               <button
@@ -333,7 +307,6 @@ export default function Home() {
         {notice && <p className="text-sm text-stone-500">{notice}</p>}
         {error && <Alert onRetry={load}>{error}</Alert>}
 
-        {/* Desktop: big map on top. Mobile: map only in Map view */}
         <div className="hidden lg:block">{map("h-[440px]")}</div>
         {view === "map" && <div className="lg:hidden">{map("h-[60vh]")}</div>}
 
@@ -348,12 +321,20 @@ export default function Home() {
               </div>
             </div>
           )}
-          {sorted?.length === 0 &&
-            (usingMyLocation ? (
-              <EmptyState icon={SearchX} title={t("home.emptyFar")} action={<Button variant="secondary" onClick={showMeerut}>{t("home.showMeerut")}</Button>} />
-            ) : (
-              <EmptyState icon={SearchX} title={t("home.empty")} />
-            ))}
+          {sorted?.length === 0 && (
+            <EmptyState
+              icon={SearchX}
+              title={allBags?.length ? t("home.empty") : t("home.statsEmptyTitle", { km: radius })}
+              body={!allBags?.length && nearest ? t("home.statsEmptyNearest", { shop: nearest.shop_name, km: Math.round(nearest.distance_km) }) : undefined}
+              action={
+                !allBags?.length && nearest ? (
+                  <Button variant="secondary" onClick={() => moveTo(nearest.lat, nearest.lng, false)}>
+                    {t("home.showThere")}
+                  </Button>
+                ) : undefined
+              }
+            />
+          )}
           {sorted && sorted.length > 0 && (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {sorted.map((b) => (
@@ -364,9 +345,11 @@ export default function Home() {
         </div>
       </section>
 
+      <ShopsRow shops={shops} />
+
       {/* How it works */}
       <section className="space-y-4">
-        <h2 className="text-xl font-semibold tracking-tight text-stone-900">{t("home.howTitle")}</h2>
+        <SectionTitle title={t("home.howTitle")} />
         <div className="grid gap-3 md:grid-cols-3">
           {[
             { icon: Store, title: t("home.how1Title"), body: t("home.how1Body") },
@@ -387,9 +370,15 @@ export default function Home() {
         </div>
       </section>
 
+      <ShopCta showDemo={ready && session?.role !== "shop"} onDemo={() => tryDemo("shop")} />
+
+      <TrustGrid />
+
+      <Faq />
+
       <div className="text-center">
-        <Button variant="ghost" size="sm" icon={RefreshCw} onClick={resetDemo} loading={resetting} data-testid="reset-demo">
-          {resetting ? t("home.resetting") : t("home.reset")}
+        <Button variant="ghost" size="sm" icon={RefreshCw} onClick={resetDemo} loading={busy === "reset"} data-testid="reset-demo">
+          {busy === "reset" ? t("home.resetting") : t("home.reset")}
         </Button>
       </div>
     </div>
