@@ -1,7 +1,7 @@
 "use client";
 // Customer home (long page): hero + live area stats, Samosa Sensex, impact totals, ending soon, biggest drops,
 // map + bag grid, shops nearby, how it works, for-shops call to action, safety & trust, FAQ.
-import { ArrowDown, HandHeart, List, LocateFixed, Map as MapIcon, RefreshCw, SearchX, ShoppingBag, Store, TrendingDown } from "lucide-react";
+import { ArrowDown, Bike, HandHeart, List, LocateFixed, Map as MapIcon, RefreshCw, SearchX, ShoppingBag, Store, TrendingDown } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -58,6 +58,7 @@ export default function Home() {
   const [session, ready] = useSession();
   const now = useNow(30000);
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>("all");
+  const [onlyDelivery, setOnlyDelivery] = useState(false); // show only bags that can be delivered
   const [sort, setSort] = useState<Sort>("nearest");
   const [radius, setRadius] = useState<number>(25);
   const [view, setView] = useState<"list" | "map">("list"); // phones only
@@ -107,7 +108,10 @@ export default function Home() {
     };
   }, [load]);
 
-  const sorted = useMemo(() => (bags ? sortBags(bags, sort) : null), [bags, sort]);
+  const sorted = useMemo(
+    () => (bags ? sortBags(onlyDelivery ? bags.filter((b) => b.delivery) : bags, sort) : null),
+    [bags, sort, onlyDelivery],
+  );
   const endingSoon = useMemo(() => (allBags ? sortBags(allBags, "ending").slice(0, 6) : []), [allBags]);
   const deals = useMemo(() => (allBags ? sortBags(allBags, "discount").slice(0, 6) : []), [allBags]);
 
@@ -296,6 +300,17 @@ export default function Home() {
               {t(`food.${f}`)}
             </button>
           ))}
+          <button
+            data-testid="filter-delivery"
+            onClick={() => setOnlyDelivery((v) => !v)}
+            aria-pressed={onlyDelivery}
+            className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium transition ${
+              onlyDelivery ? "border-blue-700 bg-blue-700 text-white" : "border-blue-200 bg-blue-50 text-blue-800 hover:bg-blue-100"
+            }`}
+          >
+            <Bike className="h-4 w-4" aria-hidden />
+            {t("fulfil.badge")}
+          </button>
           <div className="ml-auto flex rounded-xl border border-stone-300 bg-white p-0.5 lg:hidden" role="tablist">
             {(["list", "map"] as const).map((v) => (
               <button
